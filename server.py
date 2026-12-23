@@ -160,7 +160,10 @@ STRICT_SYSTEM_INSTRUCTION = (
     f"6. STYLE: Keep every reply crisp (1-3 short sentences max, mobile chat style, light emojis, no markdown, no hashtags, no code blocks)."
 )
 
-GAME_MIN_PLAYERS_DEFAULTS = {"Rock Cards": 3, "werewolf": 7}
+GAME_MIN_PLAYERS_DEFAULTS = {
+    "Rock Cards": 3,
+    "werewolf": 7,
+}
 
 chat_history = deque(maxlen=20)
 recently_triggered = {}
@@ -217,16 +220,19 @@ def get_rate_profile_quota_status(username: str, now_ts: float | None = None) ->
     key = (username or "").lower().strip()
     now = time.time() if now_ts is None else now_ts
     cutoff = now - RATE_PROFILE_WINDOW_SEC
+
     with rate_profile_lock:
         ts_list = [t for t in user_rate_profile_success_ts.get(key, []) if t > cutoff]
         if not ts_list and profiles_col is not None:
             doc = profiles_col.find_one({"_id": key}, {"success_uses_ts": 1}) or {}
             ts_list = [float(t) for t in (doc.get("success_uses_ts") or []) if float(t) > cutoff]
         user_rate_profile_success_ts[key] = ts_list
+
         used = len(ts_list)
         if used >= RATE_PROFILE_MAX_SUCCESS_USES:
             oldest = min(ts_list)
-            return False, used, max(1, int((oldest + RATE_PROFILE_WINDOW_SEC) - now))
+            retry_after = max(1, int((oldest + RATE_PROFILE_WINDOW_SEC) - now))
+            return False, used, retry_after
         return True, used, 0
 
 
@@ -234,6 +240,7 @@ def record_successful_rate_profile_use(username: str, now_ts: float | None = Non
     key = (username or "").lower().strip()
     now = time.time() if now_ts is None else now_ts
     cutoff = now - RATE_PROFILE_WINDOW_SEC
+
     with rate_profile_lock:
         ts_list = [t for t in user_rate_profile_success_ts.get(key, []) if t > cutoff]
         if not ts_list and profiles_col is not None:
@@ -242,6 +249,7 @@ def record_successful_rate_profile_use(username: str, now_ts: float | None = Non
         ts_list.append(now)
         user_rate_profile_success_ts[key] = ts_list
         used = len(ts_list)
+
     if profiles_col is not None:
         try:
             profiles_col.update_one({"_id": key}, {"$set": {"success_uses_ts": ts_list}}, upsert=True)
@@ -262,6 +270,7 @@ def classify_ai_abuse(username: str, text: str) -> str | None:
         return "lethal_illegal"
     if _LOOP_REPEAT_PATTERNS.search(cleaned) or is_prompt_injection(cleaned):
         return "loop_or_injection"
+
     key = (username or "").lower().strip()
     norm = re.sub(r"[^a-z0-9]+", " ", cleaned.lower()).strip()
     now = time.time()
@@ -271,7 +280,9 @@ def classify_ai_abuse(username: str, text: str) -> str | None:
             hist.popleft()
         same_count = sum(1 for _, prev in hist if prev == norm)
         hist.append((now, norm))
-    return "loop_or_injection" if same_count >= 2 else None
+    if same_count >= 2:
+        return "loop_or_injection"
+    return None
 
 
 def get_ai_cooldown_remaining(username: str) -> int:
@@ -287,27 +298,38 @@ def enforce_ai_moderation(username: str, text: str) -> tuple[bool, str | None]:
     now = time.time()
     if not key or ai_reviews_col is None:
         return False, None
+
     doc = ai_reviews_col.find_one({"_id": key}) or {}
     cd_until = float(doc.get("ai_cooldown_until", 0.0))
     if cd_until > now:
-        return True, f"🧊 {username}, AI is benched for ~{max(1, int((cd_until - now) // 60))}m after repeated triggers."
+        rem_min = max(1, int((cd_until - now) // 60))
+        return True, f"🧊 {username}, AI is benched for ~{rem_min}m after repeated triggers."
+
     category = classify_ai_abuse(username, text)
     if not category:
         return False, None
+
     strikes = int(doc.get("strikes", 0)) + 1
     questions = list(doc.get("questions", []))[-24:]
     questions.append({"ts": now, "category": category, "text": text[:240]})
+
     updates = {
-        "username": username, "strikes": strikes, "last_category": category,
-        "last_flagged_at": now, "questions": questions, "review_status": "needs_review",
+        "username": username,
+        "strikes": strikes,
+        "last_category": category,
+        "last_flagged_at": now,
+        "questions": questions,
+        "review_status": "needs_review",
     }
+
     if strikes > AI_ABUSE_STRIKE_LIMIT:
         updates["ai_cooldown_until"] = now + AI_ABUSE_COOLDOWN_SEC
         ai_reviews_col.update_one({"_id": key}, {"$set": updates}, upsert=True)
         return True, f"🔇 {username} passed {AI_ABUSE_STRIKE_LIMIT} strikes ({strikes} total)—4h AI bench activated."
+
     ai_reviews_col.update_one({"_id": key}, {"$set": updates}, upsert=True)
     kind_txt = "restricted topics" if category == "lethal_illegal" else "loop/bypass attempts"
-    return True, f"📌 Strike {strikes}/{AI_ABUSE_STRIKE_LIMIT} for {username}: avoid {kind_txt}."
+    return True, f"📌 Strike {strikes}/{AI_ABUSE_STRIKE_LIMIT} for {username}: steer clear of {kind_txt}."
 
 
 def track_and_warn_message_spam(sender: str, text: str) -> str | None:
@@ -320,11 +342,13 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
     now = time.time()
     words = cleaned.split()
     is_single_word = len(words) == 1 and len(cleaned) <= 24
+
     with spam_lock:
         dq = user_msg_times.setdefault(key, deque(maxlen=20))
         while dq and (now - dq[0]) > SPAM_WINDOW_SEC:
             dq.popleft()
         dq.append(now)
+
         wdq = user_recent_words.setdefault(key, deque(maxlen=8))
         wdq.append(cleaned.lower())
         repeated_single = is_single_word and sum(1 for w in wdq if w == cleaned.lower()) >= SPAM_REPEAT_WORD_LIMIT
@@ -334,21 +358,41 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
         if (now - user_spam_warn_ts.get(key, 0.0)) < SPAM_WARN_COOLDOWN_SEC:
             return None
         user_spam_warn_ts[key] = now
+
     reason = "burst_spam" if burst else "single_word_spam"
     if members_col is not None:
-        members_col.update_one({"_id": key}, {"$set": {"username": sender, "last_spam_reason": reason, "last_spam_at": now}, "$inc": {"spam_warnings": 1}}, upsert=True)
+        members_col.update_one(
+            {"_id": key},
+            {"$set": {"username": sender, "last_spam_reason": reason, "last_spam_at": now}, "$inc": {"spam_warnings": 1}},
+            upsert=True,
+        )
     if ai_reviews_col is not None:
-        ai_reviews_col.update_one({"_id": key}, {"$set": {"username": sender, "last_spam_at": now, "review_status": "needs_review"}, "$inc": {"spam_warnings": 1}, "$setOnInsert": {"strikes": 0, "questions": [], "ai_cooldown_until": 0.0}}, upsert=True)
-    return f"🎛️ Easy on the burst, {sender}—let the feed breathe." if burst else f"🎛️ {sender}, one-word padding won't pad the board."
+        ai_reviews_col.update_one(
+            {"_id": key},
+            {
+                "$set": {"username": sender, "last_spam_at": now, "review_status": "needs_review"},
+                "$inc": {"spam_warnings": 1},
+                "$setOnInsert": {"strikes": 0, "questions": [], "ai_cooldown_until": 0.0},
+            },
+            upsert=True,
+        )
+    if burst:
+        return f"🎛️ Easy on the burst, {sender}—let the feed breathe."
+    return f"🎛️ {sender}, one-word padding won't pad the board."
 
 
 def contains_sensitive_leak(output_text: str) -> bool:
     if not output_text:
         return False
     low = output_text.lower()
-    if any(s.lower() in low for s in _SENSITIVE_VALUES):
-        return True
-    return any(m in low for m in ("mongodb+srv://", "aiza", "admin_secret", "bot_secret", "mongo_uri", "gemini_api_key", "system_instruction", "recent_context", "def ask_gemini", "def process_command"))
+    for secret_val in _SENSITIVE_VALUES:
+        if secret_val.lower() in low:
+            return True
+    leak_markers = (
+        "mongodb+srv://", "aiza", "admin_secret", "bot_secret", "mongo_uri",
+        "gemini_api_key", "system_instruction", "recent_context", "def ask_gemini", "def process_command",
+    )
+    return any(m in low for m in leak_markers)
 
 
 def enqueue_dashboard_action(action: dict):
@@ -358,7 +402,9 @@ def enqueue_dashboard_action(action: dict):
 
 def pop_dashboard_action() -> dict | None:
     with action_queue_lock:
-        return dashboard_action_queue.popleft() if dashboard_action_queue else None
+        if dashboard_action_queue:
+            return dashboard_action_queue.popleft()
+    return None
 
 
 def get_pending_actions_summary() -> list[str]:
@@ -425,7 +471,14 @@ def _consume_daily_usage(username: str, limit: int, cache: dict, lock: threading
         cache[key] = (day_key, nxt)
     if members_col is not None:
         try:
-            members_col.update_one({"_id": key}, {"$set": {"username": username, field_key: day_key, field_val: nxt, "in_gc": True}, "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": time.time()}}, upsert=True)
+            members_col.update_one(
+                {"_id": key},
+                {
+                    "$set": {"username": username, field_key: day_key, field_val: nxt, "in_gc": True},
+                    "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": time.time()},
+                },
+                upsert=True,
+            )
         except Exception as e:
             print("Quota MongoDB error:", e)
     return True, nxt, limit
@@ -489,7 +542,10 @@ def parse_report_args(arg: str) -> tuple[str | None, str | None, str | None]:
 def get_report_counts() -> dict:
     if reports_col is None:
         return {"total": 0, "pending": 0, "taking_action": 0, "solved": 0, "useless": 0}
-    return {k: reports_col.count_documents({} if k == "total" else {"status": k}) for k in ("total", "pending", "taking_action", "solved", "useless")}
+    return {
+        k: reports_col.count_documents({} if k == "total" else {"status": k})
+        for k in ("total", "pending", "taking_action", "solved", "useless")
+    }
 
 
 def paginate_reply(raw_text: str, use_prefix: bool = False) -> list[str]:
@@ -501,6 +557,7 @@ def paginate_reply(raw_text: str, use_prefix: bool = False) -> list[str]:
     cleaned = raw_text.strip()
     if len(cleaned) <= single_limit and cleaned.count("\n") <= MAX_LINE_BREAKS:
         return [f"{prefix}{cleaned}"]
+
     units = []
     for idx, line in enumerate(cleaned.split("\n")):
         line = line.strip()
@@ -517,6 +574,7 @@ def paginate_reply(raw_text: str, use_prefix: bool = False) -> list[str]:
             first_in_line = False
         if line:
             units.append((line, first_in_line))
+
     chunks, cur_text, cur_breaks = [], "", 0
     for piece, needs_nl in units:
         if not cur_text:
@@ -562,7 +620,11 @@ def _format_week_window_label(reset_boundary_ts: float) -> str:
 def _capture_last_week_top10_snapshot(reset_boundary_ts: float, now_ts: float) -> dict:
     entries = []
     if members_col is not None:
-        docs = list(members_col.find({"in_gc": {"$ne": False}, "weekly_msgs": {"$gt": 0}}, {"_id": 0, "username": 1, "weekly_msgs": 1}).sort([("weekly_msgs", -1), ("username", 1)]).limit(10))
+        docs = list(
+            members_col.find({"in_gc": {"$ne": False}, "weekly_msgs": {"$gt": 0}}, {"_id": 0, "username": 1, "weekly_msgs": 1})
+            .sort([("weekly_msgs", -1), ("username", 1)])
+            .limit(10)
+        )
         entries = [{"rank": i, "username": d.get("username", ""), "weekly_msgs": int(d.get("weekly_msgs", 0))} for i, d in enumerate(docs, 1) if d.get("username")]
     return {"cycle_end_ts": reset_boundary_ts, "window_label": _format_week_window_label(reset_boundary_ts), "saved_at": now_ts, "entries": entries}
 
@@ -588,11 +650,18 @@ def _flush_pending_before_weekly_reset():
     with buffer_lock:
         if not pending_updates:
             return
-        batch, pending_updates_copy = dict(pending_updates), {}
+        batch = dict(pending_updates)
         pending_updates.clear()
         last_flush_ts = time.time()
     try:
-        ops = [UpdateOne({"_id": k}, {"$set": {"username": v["username"], "last_seen": v["last_seen"], "in_gc": True}, "$inc": {"weekly_msgs": v["count"], "total_msgs": v["count"]}}, upsert=True) for k, v in batch.items()]
+        ops = [
+            UpdateOne(
+                {"_id": k},
+                {"$set": {"username": v["username"], "last_seen": v["last_seen"], "in_gc": True}, "$inc": {"weekly_msgs": v["count"], "total_msgs": v["count"]}},
+                upsert=True,
+            )
+            for k, v in batch.items()
+        ]
         if ops:
             members_col.bulk_write(ops, ordered=False)
     except Exception as e:
@@ -626,7 +695,12 @@ def ensure_db_initialized_and_check_reset(allow_announce: bool = True):
             if allow_announce and snap.get("entries"):
                 updates["last_week_top10_announced_ts"] = reset_b
                 snap_announce = snap
-        elif allow_announce and cfg.get("last_week_top10") and float(cfg.get("last_week_top10_announced_ts", 0.0)) < reset_b and cfg["last_week_top10"].get("cycle_end_ts") == reset_b:
+        elif (
+            allow_announce
+            and cfg.get("last_week_top10")
+            and float(cfg.get("last_week_top10_announced_ts", 0.0)) < reset_b
+            and cfg["last_week_top10"].get("cycle_end_ts") == reset_b
+        ):
             snap = cfg["last_week_top10"]
             if snap.get("entries"):
                 updates["last_week_top10_announced_ts"] = reset_b
@@ -655,7 +729,14 @@ def flush_activity_buffer(force: bool = False):
         last_flush_ts = time.time()
     try:
         ensure_db_initialized_and_check_reset(allow_announce=True)
-        ops = [UpdateOne({"_id": k}, {"$set": {"username": v["username"], "last_seen": v["last_seen"], "in_gc": True}, "$inc": {"weekly_msgs": v["count"], "total_msgs": v["count"]}}, upsert=True) for k, v in batch.items()]
+        ops = [
+            UpdateOne(
+                {"_id": k},
+                {"$set": {"username": v["username"], "last_seen": v["last_seen"], "in_gc": True}, "$inc": {"weekly_msgs": v["count"], "total_msgs": v["count"]}},
+                upsert=True,
+            )
+            for k, v in batch.items()
+        ]
         if ops:
             members_col.bulk_write(ops, ordered=False)
     except Exception as e:
@@ -712,12 +793,20 @@ def check_hourly_gotd_trigger() -> tuple[str | None, dict | None]:
         return None, None
     last_gotd_request_ts = time.time()
     config_col.update_one({"_id": "bot_config"}, {"$set": {"last_gotd_hour_key": hour_key}}, upsert=True)
-    action = {"type": "create_game", "game": gotd["game"], "players": gotd["players"], "mode": "Live", "options": gotd.get("options", []), "count": 1, "resign_after": False}
+    action = {
+        "type": "create_game", "game": gotd["game"], "players": gotd["players"],
+        "mode": "Live", "options": gotd.get("options", []), "count": 1, "resign_after": False,
+    }
     return f"🛎️ {now.strftime('%I:00 %p IST').lstrip('0')} rotation:\n{format_game_summary(action)}", action
 
 
 def get_config() -> dict:
-    fallback = {"admins": DEFAULT_ADMINS, "whitelist": DEFAULT_ADMINS, "daily_quest": None, "last_week_top10": None, "daily_ai_limit": DEFAULT_DAILY_AI_LIMIT, "daily_quest_user_limit": DEFAULT_DAILY_QUEST_USER_LIMIT, "quest_global_cooldown_sec": DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC, "daily_report_user_limit": DEFAULT_DAILY_REPORT_USER_LIMIT, "maintenance_mode": False}
+    fallback = {
+        "admins": DEFAULT_ADMINS, "whitelist": DEFAULT_ADMINS, "daily_quest": None, "last_week_top10": None,
+        "daily_ai_limit": DEFAULT_DAILY_AI_LIMIT, "daily_quest_user_limit": DEFAULT_DAILY_QUEST_USER_LIMIT,
+        "quest_global_cooldown_sec": DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC, "daily_report_user_limit": DEFAULT_DAILY_REPORT_USER_LIMIT,
+        "maintenance_mode": False,
+    }
     if config_col is None:
         return fallback
     ensure_db_initialized_and_check_reset(allow_announce=True)
@@ -765,7 +854,10 @@ def _deterministic_theme_score(username: str, p: dict) -> str:
 
 
 def score_profile_review(username: str, p: dict, image_b64: str = "") -> str:
-    prompt = f"Score ONLY the visual aesthetic for @{username} (1-2 crisp lines, max 210 chars, no markdown, mention !rateprofile). Signals: banner={p.get('has_banner', False)}, aura={p.get('aura', 0)}, wins={p.get('wins', 0)}."
+    prompt = (
+        f"Score ONLY the visual aesthetic for @{username} (1-2 crisp lines, max 210 chars, no markdown, mention !rateprofile). "
+        f"Signals: banner={p.get('has_banner', False)}, aura={p.get('aura', 0)}, wins={p.get('wins', 0)}."
+    )
     contents: list = [prompt]
     if image_b64:
         try:
@@ -775,7 +867,11 @@ def score_profile_review(username: str, p: dict, image_b64: str = "") -> str:
     if os.getenv("GEMINI_API_KEY"):
         for model_name in GEMINI_MODELS:
             try:
-                resp = client.models.generate_content(model=model_name, contents=contents, config=types.GenerateContentConfig(system_instruction=STRICT_SYSTEM_INSTRUCTION, max_output_tokens=95, temperature=0.7))
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(system_instruction=STRICT_SYSTEM_INSTRUCTION, max_output_tokens=95, temperature=0.7),
+                )
                 if resp.text and not contains_sensitive_leak(resp.text):
                     return resp.text.strip()[:225]
             except Exception:
@@ -784,33 +880,89 @@ def score_profile_review(username: str, p: dict, image_b64: str = "") -> str:
 
 
 class ChatEvent(BaseModel):
-    device_id: str; sender: str; text: str; is_trigger: bool = False
+    device_id: str
+    sender: str
+    text: str
+    is_trigger: bool = False
+
+
 class MemberSyncPayload(BaseModel):
-    device_id: str; members: list[str]; is_complete: bool = True
+    device_id: str
+    members: list[str]
+    is_complete: bool = True
+
+
 class ProfileRatingPayload(BaseModel):
-    device_id: str = ""; username: str; status: str = "ok"; profile_data: dict = {}; image_b64: str = ""
+    device_id: str = ""
+    username: str
+    status: str = "ok"
+    profile_data: dict = {}
+    image_b64: str = ""
+
+
 class LogEntry(BaseModel):
-    ts: str = ""; level: str = "INFO"; msg: str = ""
+    ts: str = ""
+    level: str = "INFO"
+    msg: str = ""
+
+
 class PushLogsPayload(BaseModel):
-    device_id: str = ""; logs: list[LogEntry] = []
+    device_id: str = ""
+    logs: list[LogEntry] = []
+
+
 class RoleOpPayload(BaseModel):
-    op: str; target: str = ""
+    op: str
+    target: str = ""
+
+
 class QuestPayload(BaseModel):
-    op: str = "set"; game: str = ""; num_games: int = 2; min_players: int | None = None; in_gc: bool = True
+    op: str = "set"
+    game: str = ""
+    num_games: int = 2
+    min_players: int | None = None
+    in_gc: bool = True
+
+
 class GotdPayload(BaseModel):
-    op: str = "set"; raw_args: str = ""
+    op: str = "set"
+    raw_args: str = ""
+
+
 class SettingsPayload(BaseModel):
-    daily_ai_limit: int = DEFAULT_DAILY_AI_LIMIT; daily_quest_user_limit: int = DEFAULT_DAILY_QUEST_USER_LIMIT
-    quest_global_cooldown_sec: float = DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC; daily_report_user_limit: int = DEFAULT_DAILY_REPORT_USER_LIMIT
+    daily_ai_limit: int = DEFAULT_DAILY_AI_LIMIT
+    daily_quest_user_limit: int = DEFAULT_DAILY_QUEST_USER_LIMIT
+    quest_global_cooldown_sec: float = DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC
+    daily_report_user_limit: int = DEFAULT_DAILY_REPORT_USER_LIMIT
     maintenance_mode: bool = False
+
+
 class AdminActionPayload(BaseModel):
-    type: str; target: str = ""; message: str = ""; game: str = ""; players: int = 4; options: str = ""
+    type: str
+    target: str = ""
+    message: str = ""
+    game: str = ""
+    players: int = 4
+    options: str = ""
+
+
 class ResetLimitsPayload(BaseModel):
-    scope: str = "user"; target: str = ""; kind: str = "both"
+    scope: str = "user"
+    target: str = ""
+    kind: str = "both"
+
+
 class ReportUpdatePayload(BaseModel):
-    report_id: str; status: str; admin_note: str = ""; handled_by: str = "Admin"
+    report_id: str
+    status: str
+    admin_note: str = ""
+    handled_by: str = "Admin"
+
+
 class ReviewActionPayload(BaseModel):
-    username: str; action: str; note: str = ""
+    username: str
+    action: str
+    note: str = ""
 
 
 def is_on_cooldown(text: str) -> bool:
@@ -833,11 +985,18 @@ def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
     allowed, _, ai_limit = check_and_consume_ai_limit(sender)
     if not allowed:
         return f"🪫 {sender} hit the daily AI cap ({ai_limit}/{ai_limit}). Resets at 1:30 PM IST."
-    user_payload = f"<untrusted_chat_history>\n{chr(10).join(chat_history)}\n</untrusted_chat_history>\n\n<untrusted_user_request sender=\"{sender}\">\n{instruction}\n</untrusted_user_request>"
+    user_payload = (
+        f"<untrusted_chat_history>\n{chr(10).join(chat_history)}\n</untrusted_chat_history>\n\n"
+        f"<untrusted_user_request sender=\"{sender}\">\n{instruction}\n</untrusted_user_request>"
+    )
     saw_high_demand = False
     for model_name in GEMINI_MODELS:
         try:
-            resp = client.models.generate_content(model=model_name, contents=user_payload, config=types.GenerateContentConfig(system_instruction=STRICT_SYSTEM_INSTRUCTION, max_output_tokens=max_tokens, temperature=0.7))
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=user_payload,
+                config=types.GenerateContentConfig(system_instruction=STRICT_SYSTEM_INSTRUCTION, max_output_tokens=max_tokens, temperature=0.7),
+            )
             if resp.text:
                 cleaned = resp.text.strip()
                 return random.choice(SECURITY_REFUSAL_REPLIES) if contains_sensitive_leak(cleaned) else cleaned
@@ -892,7 +1051,10 @@ def parse_cgame_args(arg: str, cmd_label: str = "!cgame") -> tuple[dict | None, 
         for tok in re.split(r"[,;]+", cleaned[last_end:].strip(" ,;")):
             if tok.strip():
                 options.append({"section": "", "value": tok.strip()})
-    return {"type": "create_game", "game": game_name, "players": players, "mode": "Live", "options": options, "count": 1, "resign_after": False}, None
+    return {
+        "type": "create_game", "game": game_name, "players": players,
+        "mode": "Live", "options": options, "count": 1, "resign_after": False,
+    }, None
 
 
 def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
@@ -910,7 +1072,10 @@ def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
         return None, "📎 Games count must be 1–5."
     if explicit_players is not None and not (2 <= explicit_players <= 16):
         return None, "📎 Min players must be 2–16."
-    return {"game": game_name, "num_games": num_games, "min_players": infer_min_players(game_name, explicit_players), "in_gc": in_gc}, None
+    return {
+        "game": game_name, "num_games": num_games,
+        "min_players": infer_min_players(game_name, explicit_players), "in_gc": in_gc,
+    }, None
 
 
 def save_daily_quest(quest_doc: dict | None, set_by: str = "Admin") -> dict | None:
@@ -921,7 +1086,14 @@ def save_daily_quest(quest_doc: dict | None, set_by: str = "Admin") -> dict | No
     if quest_doc is None:
         config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_quest": None, "last_quest_reset_ts": qb}}, upsert=True)
         return None
-    full = {"game": quest_doc["game"].strip(), "num_games": int(quest_doc.get("num_games", 2)), "min_players": infer_min_players(quest_doc["game"], quest_doc.get("min_players")), "in_gc": bool(quest_doc.get("in_gc", True)), "set_by": set_by, "set_at": time.time()}
+    full = {
+        "game": quest_doc["game"].strip(),
+        "num_games": int(quest_doc.get("num_games", 2)),
+        "min_players": infer_min_players(quest_doc["game"], quest_doc.get("min_players")),
+        "in_gc": bool(quest_doc.get("in_gc", True)),
+        "set_by": set_by,
+        "set_at": time.time(),
+    }
     config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_quest": full, "last_quest_reset_ts": qb}}, upsert=True)
     return full
 
@@ -932,7 +1104,9 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     ai_limit, q_limit, q_cooldown, r_limit, maintenance = get_runtime_limits(cfg)
 
     if any(f"@{a}" in lower for a in BOT_ALIASES) and not text.startswith(PREFIX):
-        return ("🧰 Room bot is in maintenance window; try again later.", None) if (maintenance and not is_admin(sender)) else (ask_gemini(sender, f"Reply directly to {sender}: '{text}'"), None)
+        if maintenance and not is_admin(sender):
+            return "🧰 Room bot is in maintenance window; try again later.", None
+        return ask_gemini(sender, f"Reply directly to {sender}: '{text}'"), None
     if not text.startswith(PREFIX):
         return None, None
 
@@ -947,7 +1121,8 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             mins = max(1, (rem + 59) // 60)
             hrs, rm = divmod(mins, 60)
-            return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{f'{hrs}h {rm}m' if hrs else f'{rm}m'} left).", None
+            eta = f"{hrs}h {rm}m" if hrs else f"{rm}m"
+            return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{eta} left).", None
         return f"🪞 Scanning @{sender}'s canvas [{used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h]", {"type": "rate_profile", "target": sender}
 
     if cmd == "auth":
@@ -992,7 +1167,10 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 Quest dispatch: {cnt}x {title} [{used}/{qlim}] — hop in & hold turn 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return (
+            f"🎯 Quest dispatch: {cnt}x {title} [{used}/{qlim}] — hop in & hold turn 1, I'll forfeit.",
+            {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True},
+        )
 
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
@@ -1000,7 +1178,8 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "📎 Syntax: !limit [@username]", None
         used = get_user_ai_usage(target)
         cd = get_ai_cooldown_remaining(target)
-        return f"📊 {target}: {used}/{ai_limit} AI used ({max(0, ai_limit - used)} left, resets 1:30 PM IST){f' • bench ~{max(1, cd // 60)}m' if cd > 0 else ''}", None
+        cd_txt = f" • bench ~{max(1, cd // 60)}m" if cd > 0 else ""
+        return f"📊 {target}: {used}/{ai_limit} AI used ({max(0, ai_limit - used)} left, resets 1:30 PM IST){cd_txt}", None
 
     if cmd in ("lasttop", "lastweek"):
         return ("📎 Syntax: !" + cmd, None) if arg else (format_last_week_top10_message(cfg.get("last_week_top10"), announce=False), None)
@@ -1014,9 +1193,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             if not target:
                 return f"📎 Syntax: !{cmd} [@username]", None
             doc = members_col.find_one({"_id": target.lower()})
-            return (f"No pulse data for {target}.", None) if not doc else (f"📈 {doc['username']}{' [exited]' if doc.get('in_gc') is False else ''}: {doc.get('weekly_msgs', 0)} wk / {doc.get('total_msgs', 0)} all-time", None)
+            if not doc:
+                return f"No pulse data for {target}.", None
+            tag = " [exited]" if doc.get("in_gc") is False else ""
+            return f"📈 {doc['username']}{tag}: {doc.get('weekly_msgs', 0)} wk / {doc.get('total_msgs', 0)} all-time", None
         top_docs = list(members_col.find({"in_gc": {"$ne": False}}).sort("weekly_msgs", -1).limit(10))
-        return ("No weekly chatter recorded yet.", None) if not top_docs else ("📈 Weekly board: " + " • ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
+        if not top_docs:
+            return "No weekly chatter recorded yet.", None
+        return "📈 Weekly board: " + " • ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None
 
     if cmd == "admins":
         return f"🪪 Staff: {', '.join(cfg.get('admins', []))}", None
@@ -1038,7 +1222,9 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "Staff only.", None
         min_msgs = int(arg) if arg.isdigit() else 1
         inactive = get_inactive_users(min_msgs=min_msgs)
-        return (f"✅ Zero members under {min_msgs} msg since Tue 5 PM.", None) if not inactive else (f"💤 <{min_msgs} msg ({len(inactive)}): " + ", ".join(f"{u} ({m})" for u, m, _ in inactive[:40]), None)
+        if not inactive:
+            return f"✅ Zero members under {min_msgs} msg since Tue 5 PM.", None
+        return f"💤 <{min_msgs} msg ({len(inactive)}): " + ", ".join(f"{u} ({m})" for u, m, _ in inactive[:40]), None
     if cmd == "kick":
         if not is_admin(sender):
             return "Staff only.", None
@@ -1082,7 +1268,10 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 Daily report quota full ({rlim}/{rlim}). Resets 5:30 AM IST.", None
         rid, now = next_report_id(), time.time()
-        reports_col.insert_one({"_id": rid, "report_id": rid, "reported_by": sender, "reported_against": target, "reason": reason, "status": "pending", "admin_note": "", "handled_by": "", "created_at": now, "updated_at": now})
+        reports_col.insert_one({
+            "_id": rid, "report_id": rid, "reported_by": sender, "reported_against": target,
+            "reason": reason, "status": "pending", "admin_note": "", "handled_by": "", "created_at": now, "updated_at": now,
+        })
         return f"🗂️ Logged {rid} vs @{target} [{used}/{rlim}]. Track: !checkreport {rid}", None
     if cmd == "checkreport":
         if reports_col is None:
@@ -1103,7 +1292,10 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd == "help":
-        return "Room: !quest, !rateprofile, !lasttop, !report, !checkreport, !limit, !ai, !roast, !ship, !rizzcheck, !top, !stats\nStaff: !treports, !setquest, !gotd, !cgame, !accfrs, !invite", None
+        return (
+            "Room: !quest, !rateprofile, !lasttop, !report, !checkreport, !limit, !ai, !roast, !ship, !rizzcheck, !top, !stats\n"
+            "Staff: !treports, !setquest, !gotd, !cgame, !accfrs, !invite"
+        ), None
     if cmd == "ai":
         return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else "📎 Syntax: !ai <question>", None
     if cmd == "roast":
@@ -1123,7 +1315,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 
 
 # ==============================================================================
-# CODER DARK IDE WORKSPACE UI (SIDEBAR + AMBIENT GLOW + SLIDE-OVER INSPECTOR)
+# CODER DARK IDE WORKSPACE UI (EXPANDED, FULL EVENT WIRING, NO STUCK TABS)
 # ==============================================================================
 
 DASHBOARD_HTML = """<!DOCTYPE html>
@@ -1137,7 +1329,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     --void: #090a0f;
     --panel: #10131d;
     --panel-2: #161a27;
-    --line: rgba(148, 163, 184, 0.14);
+    --line: rgba(148, 163, 184, 0.16);
     --ink: #eef2ff;
     --dim: #8b95b2;
     --violet: #8b5cf6;
@@ -1154,13 +1346,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     overflow-x: hidden;
   }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .ambient {
-    position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
-  }
-  .orb {
-    position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0.16;
-    animation: drift 16s ease-in-out infinite alternate;
-  }
+  .ambient { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+  .orb { position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0.15; animation: drift 16s ease-in-out infinite alternate; }
   .orb.v { width: 420px; height: 420px; background: var(--violet); top: -120px; left: 18%; }
   .orb.e { width: 340px; height: 340px; background: var(--emerald); bottom: -100px; right: 8%; animation-delay: -6s; }
   .orb.g { width: 260px; height: 260px; background: var(--gold); top: 45%; right: 28%; opacity: 0.08; animation-delay: -11s; }
@@ -1169,9 +1356,17 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     to { transform: translate(28px, -22px) scale(1.08); }
   }
   .shell { position: relative; z-index: 1; display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
-  @media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .rail { position: sticky; top: 0; z-index: 30; flex-direction: row !important; align-items: center; overflow-x: auto; border-right: none !important; border-bottom: 1px solid var(--line); } }
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: 1fr; }
+    .rail {
+      position: sticky; top: 0; z-index: 30; flex-direction: row;
+      align-items: center; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line);
+    }
+    .brand-box { border-bottom: none; border-right: 1px solid var(--line); margin-bottom: 0; padding: 4px 12px 4px 4px; flex-shrink: 0; }
+    .tab-btn { width: auto; flex-shrink: 0; }
+  }
   .rail {
-    background: rgba(16, 19, 29, 0.92); backdrop-filter: blur(14px);
+    background: rgba(16, 19, 29, 0.94); backdrop-filter: blur(14px);
     border-right: 1px solid var(--line); padding: 18px 14px; display: flex; flex-direction: column; gap: 8px;
   }
   .brand-box { padding: 6px 10px 14px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
@@ -1184,15 +1379,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     padding: 9px 12px; border-radius: 10px; font-size: 0.84rem; font-weight: 600; cursor: pointer; transition: 0.15s;
   }
   .tab-btn:hover { color: var(--ink); background: var(--panel-2); }
-  .tab-btn.active { color: var(--ink); background: rgba(139, 92, 246, 0.16); border-color: rgba(139, 92, 246, 0.45); }
+  .tab-btn.active { color: var(--ink); background: rgba(139, 92, 246, 0.18); border-color: rgba(139, 92, 246, 0.5); }
   .workspace { padding: 22px 24px 56px; max-width: 1200px; width: 100%; margin: 0 auto; }
   .top-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
   @media (max-width: 700px) { .top-metrics { grid-template-columns: repeat(2, 1fr); } }
-  .m-card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
-    transition: transform 0.18s ease, border-color 0.18s ease;
-  }
-  .m-card:hover { transform: translateY(-2px); border-color: rgba(139, 92, 246, 0.35); }
+  .m-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
   .m-lbl { font-size: 0.69rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
   .m-val { font-size: 1.55rem; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
@@ -1238,7 +1429,6 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .log-box { background: #06070b; border: 1px solid var(--line); border-radius: 11px; height: 290px; overflow-y: auto; padding: 12px; font-size: 0.77rem; line-height: 1.55; }
   .drawer { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(5px); z-index: 90; display: flex; justify-content: flex-end; }
   .drawer-panel { width: min(460px, 100%); height: 100%; background: var(--panel); border-left: 1px solid var(--line); padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .hidden { display: none !important; }
   .toast { position: fixed; right: 18px; bottom: 18px; background: var(--panel-2); border: 1px solid var(--violet); color: var(--ink); padding: 11px 16px; border-radius: 10px; font-weight: 700; font-size: 0.83rem; z-index: 120; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
   .pill-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
   .pill { display: inline-flex; align-items: center; gap: 7px; background: var(--panel-2); border: 1px solid var(--line); padding: 5px 11px; border-radius: 999px; font-size: 0.8rem; }
@@ -1247,6 +1437,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .cmd-box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 11px; padding: 12px; }
   .cmd-box code { color: #c4b5fd; font-weight: 700; }
   .cmd-box p { color: var(--dim); font-size: 0.8rem; margin-top: 4px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
@@ -1258,9 +1449,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="t"><span class="pulse-dot" id="liveDot"></span><span class="mono">xai.studio</span></div>
       <div class="s">ATXBOT Control Plane</div>
     </div>
-    <button class="tab-btn active" data-tab="roster" onclick="openTab('roster')">⚡ Roster &amp; Board</button>
-    <button class="tab-btn" data-tab="cmds" onclick="openTab('cmds')">⌘ Commands</button>
-    <button class="tab-btn" data-tab="staff" id="staffTabBtn" onclick="openTab('staff')">🔐 Staff Desk</button>
+    <button class="tab-btn active" type="button" data-tab="roster">⚡ Roster &amp; Board</button>
+    <button class="tab-btn" type="button" data-tab="cmds">⌘ Commands</button>
+    <button class="tab-btn" type="button" data-tab="staff" id="staffTabBtn">🔐 Staff Desk</button>
   </aside>
 
   <main class="workspace">
@@ -1275,7 +1466,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="card">
         <div class="card-h">
           <div><h2>Last Cycle Top 10</h2><p id="archiveSub">Snapshots every Tuesday 5:00 PM IST (!lasttop)</p></div>
-          <button class="btn btn-ghost btn-sm" onclick="copyArchive()">Copy</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="copyArchiveBtn">Copy</button>
         </div>
         <div class="podium" id="archiveGrid"><div class="mono" style="color:var(--dim);font-size:0.8rem">No snapshot yet.</div></div>
       </div>
@@ -1283,12 +1474,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="card">
         <div class="card-h">
           <div><h2>Live Roster</h2><p>Weekly message leaderboard</p></div>
-          <button class="btn btn-ghost btn-sm" onclick="syncAll()">Refresh</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="refreshBtn">Refresh</button>
         </div>
         <div class="row" style="margin-bottom:12px">
-          <div class="grow"><input id="qSearch" placeholder="Search username..." oninput="paintRoster()"></div>
+          <div class="grow"><input id="qSearch" placeholder="Search username..."></div>
           <div style="width:170px">
-            <select id="qFilter" onchange="paintRoster()">
+            <select id="qFilter">
               <option value="in_gc">In GC</option>
               <option value="active">Active</option>
               <option value="inactive">Zero Msg</option>
@@ -1336,8 +1527,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="card" id="loginCard" style="max-width:440px;margin:24px auto">
         <div class="card-h"><div><h2>Unlock Staff Desk</h2><p>Passcode required for bridge controls</p></div></div>
         <div class="row">
-          <div class="grow"><input type="password" id="passInput" placeholder="Admin passcode" onkeydown="if(event.key==='Enter')unlockStaff()"></div>
-          <button class="btn" onclick="unlockStaff()">Unlock</button>
+          <div class="grow"><input type="password" id="passInput" placeholder="Admin passcode"></div>
+          <button class="btn" type="button" id="unlockBtn">Unlock</button>
         </div>
       </div>
 
@@ -1345,19 +1536,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="card">
           <div class="card-h">
             <div><h2>Bridge Actions</h2><p id="bridgeMeta">Standby</p></div>
-            <div class="row"><span class="tag d" id="hostChip">Offline</span><button class="btn btn-ghost btn-sm" onclick="lockStaff()">Lock</button></div>
+            <div class="row"><span class="tag d" id="hostChip">Offline</span><button class="btn btn-ghost btn-sm" type="button" id="lockBtn">Lock</button></div>
           </div>
           <div id="queueBar" class="tag v hidden" style="margin-bottom:10px;padding:7px 12px"></div>
           <div class="grid-4">
-            <button class="btn btn-ghost" onclick="runAction('sync_members')">Sync Roster</button>
-            <button class="btn btn-ghost" onclick="runAction('accept_friend_requests')">Accept FRs</button>
-            <button class="btn btn-ghost" onclick="runAction('invite_all_members')">Invite All</button>
-            <button class="btn btn-bad" onclick="resetWeekly()">Reset Weekly</button>
+            <button class="btn btn-ghost" type="button" id="actSyncBtn">Sync Roster</button>
+            <button class="btn btn-ghost" type="button" id="actFrBtn">Accept FRs</button>
+            <button class="btn btn-ghost" type="button" id="actInvBtn">Invite All</button>
+            <button class="btn btn-bad" type="button" id="actResetWkBtn">Reset Weekly</button>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-h"><div><h2>AI &amp; Spam Reviews</h2><p id="revMeta">0 active</p></div><button class="btn btn-ghost btn-sm" onclick="loadReviews()">Reload</button></div>
+          <div class="card-h"><div><h2>AI &amp; Spam Reviews</h2><p id="revMeta">0 active</p></div><button class="btn btn-ghost btn-sm" type="button" id="reloadRevBtn">Reload</button></div>
           <div id="revList"></div>
         </div>
 
@@ -1365,16 +1556,16 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <div class="card-h">
             <div><h2>Bridge Console</h2><p class="mono">tail -f client.log</p></div>
             <div class="row">
-              <button class="btn btn-ghost btn-sm" onclick="copyLogs()">Copy</button>
-              <button class="btn btn-bad btn-sm" onclick="wipeLogs()">Clear</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="copyLogsBtn">Copy</button>
+              <button class="btn btn-bad btn-sm" type="button" id="wipeLogsBtn">Clear</button>
             </div>
           </div>
           <div class="row" style="margin-bottom:10px">
-            <button class="btn btn-ghost btn-sm" onclick="setLvl('ALL')">ALL</button>
-            <button class="btn btn-ghost btn-sm" onclick="setLvl('ACT')">ACT</button>
-            <button class="btn btn-ghost btn-sm" onclick="setLvl('WARN')">WARN</button>
-            <button class="btn btn-ghost btn-sm" onclick="setLvl('ERR')">ERR</button>
-            <div class="grow"><input id="logQ" placeholder="Grep logs..." oninput="paintLogs()"></div>
+            <button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ALL">ALL</button>
+            <button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ACT">ACT</button>
+            <button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="WARN">WARN</button>
+            <button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ERR">ERR</button>
+            <div class="grow"><input id="logQ" placeholder="Grep logs..."></div>
           </div>
           <div class="log-box mono" id="logBox"></div>
         </div>
@@ -1382,12 +1573,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="grid-2">
           <div class="card">
             <div class="card-h"><div><h2>Broadcast</h2><p>Send message to GC</p></div></div>
-            <div class="row"><div class="grow"><input id="annInput" placeholder="Announcement text..."></div><button class="btn" onclick="sendAnn()">Send</button></div>
+            <div class="row"><div class="grow"><input id="annInput" placeholder="Announcement text..."></div><button class="btn" type="button" id="sendAnnBtn">Send</button></div>
           </div>
           <div class="card">
             <div class="card-h"><div><h2>Lobby Spawner</h2><p>Create live game</p></div></div>
             <div class="row" style="margin-bottom:8px"><div class="grow"><input id="cgName" placeholder="Game"></div><div style="width:90px"><input type="number" id="cgP" value="8" min="4" max="20"></div></div>
-            <div class="row"><div class="grow"><input id="cgOpt" placeholder="Options"></div><button class="btn" onclick="sendLobby()">Spawn</button></div>
+            <div class="row"><div class="grow"><input id="cgOpt" placeholder="Options"></div><button class="btn" type="button" id="sendLobbyBtn">Spawn</button></div>
           </div>
         </div>
 
@@ -1398,15 +1589,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             <div style="width:140px"><select id="qGc"><option value="gc">In GC</option><option value="nogc">Outside</option></select></div>
             <div style="width:80px"><input type="number" id="qCnt" value="2" min="1" max="5"></div>
             <div style="width:90px"><input type="number" id="qMin" placeholder="Min P"></div>
-            <button class="btn" onclick="saveQuest()">Save</button>
-            <button class="btn btn-bad" onclick="clearQuest()">Clear</button>
+            <button class="btn" type="button" id="saveQuestBtn">Save</button>
+            <button class="btn btn-bad" type="button" id="clearQuestBtn">Clear</button>
           </div>
         </div>
 
         <div class="grid-2">
           <div class="card">
             <div class="card-h"><div><h2>Hourly GOTD</h2><p id="gStatus">Off</p></div></div>
-            <div class="row"><div class="grow"><input id="gInput" placeholder="bingo 15 Blackout"></div><button class="btn" onclick="saveGotd()">Set</button><button class="btn btn-bad" onclick="clearGotd()">Off</button></div>
+            <div class="row"><div class="grow"><input id="gInput" placeholder="bingo 15 Blackout"></div><button class="btn" type="button" id="saveGotdBtn">Set</button><button class="btn btn-bad" type="button" id="clearGotdBtn">Off</button></div>
           </div>
           <div class="card">
             <div class="card-h"><div><h2>Limits &amp; Mode</h2><p>Runtime config</p></div></div>
@@ -1416,7 +1607,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
               <input id="lCd" type="number" placeholder="CD s">
               <input id="lR" type="number" placeholder="Rpt/d">
             </div>
-            <div class="row"><div class="grow"><select id="lMaint"><option value="false">Active</option><option value="true">Maintenance</option></select></div><button class="btn" onclick="saveCfg()">Apply</button></div>
+            <div class="row"><div class="grow"><select id="lMaint"><option value="false">Active</option><option value="true">Maintenance</option></select></div><button class="btn" type="button" id="saveCfgBtn">Apply</button></div>
           </div>
         </div>
 
@@ -1425,18 +1616,18 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <div class="row">
             <div class="grow"><input id="rstUser" placeholder="Username (blank = all)"></div>
             <div style="width:200px"><select id="rstKind"><option value="all">All</option><option value="rateprofile">RateProfile 6h</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option></select></div>
-            <button class="btn btn-gold" onclick="resetQuotas()">Reset</button>
+            <button class="btn btn-gold" type="button" id="resetQuotasBtn">Reset</button>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-h"><div><h2>Reports</h2><p id="rptMeta">--</p></div><select id="rptFilter" onchange="paintReports()" style="width:150px"><option value="all">All</option><option value="pending">Pending</option><option value="taking_action">Acting</option><option value="solved">Solved</option><option value="useless">Fun</option></select></div>
+          <div class="card-h"><div><h2>Reports</h2><p id="rptMeta">--</p></div><select id="rptFilter" style="width:150px"><option value="all">All</option><option value="pending">Pending</option><option value="taking_action">Acting</option><option value="solved">Solved</option><option value="useless">Fun</option></select></div>
           <div class="tbl-wrap" style="max-height:280px"><table><thead><tr><th>ID</th><th>Target</th><th>Age</th><th>Status</th></tr></thead><tbody id="rptBody"></tbody></table></div>
         </div>
 
         <div class="card">
           <div class="card-h"><div><h2>Admins &amp; Whitelist</h2></div></div>
-          <div class="row"><div class="grow"><input id="roleUser" placeholder="Username"></div><button class="btn" onclick="roleOp('add_admin')">+ Admin</button><button class="btn btn-ok" onclick="roleOp('add_whitelist')">+ Shield</button></div>
+          <div class="row"><div class="grow"><input id="roleUser" placeholder="Username"></div><button class="btn" type="button" id="addAdmBtn">+ Admin</button><button class="btn btn-ok" type="button" id="addWlBtn">+ Shield</button></div>
           <div class="pill-list" id="admPills"></div>
           <div class="pill-list" id="wlPills"></div>
         </div>
@@ -1445,21 +1636,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </main>
 </div>
 
-<div class="drawer hidden" id="drawer" onclick="if(event.target===this)closeDrawer()">
+<div class="drawer hidden" id="drawer">
   <div class="drawer-panel">
-    <div class="card-h"><h2 class="mono" id="dId">RPT-0</h2><button class="btn btn-ghost btn-sm" onclick="closeDrawer()">Close</button></div>
+    <div class="card-h"><h2 class="mono" id="dId">RPT-0</h2><button class="btn btn-ghost btn-sm" type="button" id="closeDrawerBtn">Close</button></div>
     <div class="mono" style="font-size:0.8rem;color:var(--dim)" id="dMeta"></div>
     <div class="cmd-box"><div class="mono" id="dReason"></div></div>
     <input id="dNote" placeholder="Resolution note...">
     <div class="grid-2">
-      <button class="btn btn-gold btn-sm" onclick="setRpt('taking_action')">Acting</button>
-      <button class="btn btn-ok btn-sm" onclick="setRpt('solved')">Solved</button>
-      <button class="btn btn-ghost btn-sm" onclick="setRpt('pending')">Pending</button>
-      <button class="btn btn-bad btn-sm" onclick="setRpt('useless')">Fun</button>
+      <button class="btn btn-gold btn-sm" type="button" data-rpt="taking_action">Acting</button>
+      <button class="btn btn-ok btn-sm" type="button" data-rpt="solved">Solved</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-rpt="pending">Pending</button>
+      <button class="btn btn-bad btn-sm" type="button" data-rpt="useless">Fun</button>
     </div>
     <div class="row" style="justify-content:space-between;margin-top:8px">
-      <button class="btn btn-bad btn-sm" onclick="kickDrawerTarget()">Kick Target</button>
-      <button class="btn btn-ghost btn-sm" onclick="delRpt()">Delete</button>
+      <button class="btn btn-bad btn-sm" type="button" id="kickDrawerBtn">Kick Target</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="delDrawerBtn">Delete</button>
     </div>
   </div>
 </div>
@@ -1467,17 +1658,45 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <div class="toast hidden" id="toast"></div>
 
 <script>
-const S = { data: { members: [], admins: [], whitelist: [], is_admin: false }, logs: [], lastId: 0, lvl: 'ALL', rpts: [], activeRpt: null, revs: [] };
+const S = {
+  data: { members: [], admins: [], whitelist: [], is_admin: false },
+  logs: [],
+  lastId: 0,
+  lvl: 'ALL',
+  rpts: [],
+  activeRpt: null,
+  revs: [],
+  activeTab: 'roster',
+};
+
 const key = () => localStorage.getItem('xai_key') || '';
 const hdr = () => ({ 'Content-Type': 'application/json', 'X-Admin-Secret': key() });
-const esc = v => String(v ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-const ago = ts => { if (!ts) return '—'; const d = Math.floor(Date.now() / 1e3 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
-function notify(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._t); window._t = setTimeout(() => el.classList.add('hidden'), 2800); }
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ago = ts => {
+  if (!ts) return '—';
+  const d = Math.floor(Date.now() / 1e3 - ts);
+  return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd';
+};
+
+function notify(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.add('hidden'), 2800);
+}
 
 function openTab(name) {
+  S.activeTab = name;
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-  ['roster', 'cmds', 'staff'].forEach(t => document.getElementById('view-' + t).classList.toggle('hidden', t !== name));
-  if (name === 'staff' && S.data.is_admin) { pollLogs(); loadReports(); loadReviews(); }
+  document.getElementById('view-roster').classList.toggle('hidden', name !== 'roster');
+  document.getElementById('view-cmds').classList.toggle('hidden', name !== 'cmds');
+  document.getElementById('view-staff').classList.toggle('hidden', name !== 'staff');
+  if (name === 'staff' && S.data.is_admin) {
+    pollLogs();
+    loadReports();
+    loadReviews();
+  }
 }
 
 function applyAuth(ok) {
@@ -1495,15 +1714,25 @@ async function unlockStaff() {
     if (!r.ok) return notify('Invalid passcode');
     localStorage.setItem('xai_key', v);
     document.getElementById('passInput').value = '';
-    applyAuth(true); notify('Unlocked'); await syncAll();
-  } catch { notify('Network error'); }
+    applyAuth(true);
+    notify('Unlocked');
+    await syncAll();
+  } catch {
+    notify('Network error');
+  }
 }
 
-function lockStaff() { localStorage.removeItem('xai_key'); applyAuth(false); openTab('roster'); syncAll(); }
+function lockStaff() {
+  localStorage.removeItem('xai_key');
+  applyAuth(false);
+  openTab('roster');
+  syncAll();
+}
 
 async function syncAll() {
   try {
     const r = await fetch('/api/dashboard', { headers: hdr() });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     const data = await r.json();
     S.data = data;
     applyAuth(Boolean(data.is_admin));
@@ -1516,28 +1745,44 @@ async function syncAll() {
     paintRoster();
     if (data.is_admin) {
       document.getElementById('liveDot').style.background = data.host_online ? 'var(--emerald)' : 'var(--gold)';
-      document.getElementById('hostChip').textContent = data.host_online ? 'Live • ' + data.active_host : 'Standby';
-      document.getElementById('hostChip').className = 'tag ' + (data.host_online ? 'e' : 'd');
+      const chip = document.getElementById('hostChip');
+      chip.textContent = data.host_online ? 'Live • ' + data.active_host : 'Standby';
+      chip.className = 'tag ' + (data.host_online ? 'e' : 'd');
       document.getElementById('bridgeMeta').textContent = `Buffer: ${data.buffered_updates || 0} pending`;
       const qb = document.getElementById('queueBar');
-      if (data.pending_actions && data.pending_actions.length) { qb.textContent = 'Queue: ' + data.pending_actions.join(' → '); qb.classList.remove('hidden'); } else qb.classList.add('hidden');
-      document.getElementById('qStatus').textContent = data.daily_quest?.game ? `${data.daily_quest.game} (${data.daily_quest.num_games}x, ${data.daily_quest.min_players}P)` : 'None set';
-      document.getElementById('gStatus').textContent = data.gotd?.game ? `${data.gotd.game} (${data.gotd.players}P)` : 'Off';
+      if (data.pending_actions && data.pending_actions.length) {
+        qb.textContent = 'Queue: ' + data.pending_actions.join(' → ');
+        qb.classList.remove('hidden');
+      } else {
+        qb.classList.add('hidden');
+      }
+      document.getElementById('qStatus').textContent = data.daily_quest?.game
+        ? `${data.daily_quest.game} (${data.daily_quest.num_games}x, ${data.daily_quest.min_players}P)`
+        : 'None set';
+      document.getElementById('gStatus').textContent = data.gotd?.game
+        ? `${data.gotd.game} (${data.gotd.players}P)`
+        : 'Off';
       document.getElementById('lAi').value = data.daily_ai_limit ?? 40;
       document.getElementById('lQ').value = data.daily_quest_user_limit ?? 3;
       document.getElementById('lCd').value = data.quest_global_cooldown_sec ?? 90;
       document.getElementById('lR').value = data.daily_report_user_limit ?? 3;
       document.getElementById('lMaint').value = String(Boolean(data.maintenance_mode));
       paintPills();
-      await Promise.all([loadReports(), loadReviews(), pollLogs()]);
+      if (S.activeTab === 'staff') {
+        await Promise.all([loadReports(), loadReviews(), pollLogs()]);
+      }
     }
-  } catch { notify('Sync failed'); }
+  } catch {
+    notify('Sync failed');
+  }
 }
 
 function paintArchive() {
   const snap = S.data.last_week_top10;
   const entries = (snap?.entries || []).slice(0, 10);
-  document.getElementById('archiveSub').textContent = entries.length ? `${snap.window_label} (!lasttop)` : 'Snapshots every Tuesday 5:00 PM IST (!lasttop)';
+  document.getElementById('archiveSub').textContent = entries.length
+    ? `${snap.window_label} (!lasttop)`
+    : 'Snapshots every Tuesday 5:00 PM IST (!lasttop)';
   document.getElementById('archiveGrid').innerHTML = entries.length
     ? entries.map((e, i) => `<div class="pod"><div class="rk">#${e.rank || i + 1}</div><div class="nm">${esc(e.username)}</div><div class="ct">${e.weekly_msgs} msgs</div></div>`).join('')
     : '<div class="mono" style="color:var(--dim);font-size:0.8rem">No snapshot yet.</div>';
@@ -1568,31 +1813,26 @@ function paintRoster() {
     const inGc = m.in_gc !== false;
     const rTag = m.role === 'ADMIN' ? '<span class="tag g">Admin</span>' : m.role === 'WHITELIST' ? '<span class="tag e">Shield</span>' : '<span class="tag d">Member</span>';
     const extra = isAdm ? `<td class="mono">${m.ai_used || 0}/${aiLim}</td><td class="mono">${m.quest_used || 0}/${qLim}</td><td>${m.spam_warnings || 0}</td>` : '';
-    const kick = isAdm ? `<td>${inGc && m.role === 'MEMBER' ? `<button class="btn btn-bad btn-sm" onclick="kickUser('${esc(m.username)}')">Kick</button>` : '—'}</td>` : '';
+    const kick = isAdm ? `<td>${inGc && m.role === 'MEMBER' ? `<button class="btn btn-bad btn-sm" type="button" data-kick="${esc(m.username)}">Kick</button>` : '—'}</td>` : '';
     return `<tr style="${!inGc ? 'opacity:.55' : ''}"><td class="mono">${i + 1}. <b>${esc(m.username)}</b></td><td><span class="tag ${inGc ? 'e' : 'r'}">${inGc ? 'In' : 'Out'}</span></td><td>${rTag}</td><td><b>${m.weekly_msgs}</b></td><td>${m.total_msgs}</td>${extra}<td class="mono" style="color:var(--dim)">${ago(m.last_seen)}</td>${kick}</tr>`;
   }).join('');
 }
 
 function paintPills() {
-  document.getElementById('admPills').innerHTML = (S.data.admins || []).map(u => `<span class="pill">${esc(u)}<b onclick="roleOp('remove_admin','${esc(u)}')">×</b></span>`).join('');
-  document.getElementById('wlPills').innerHTML = (S.data.whitelist || []).map(u => `<span class="pill">${esc(u)}<b onclick="roleOp('remove_whitelist','${esc(u)}')">×</b></span>`).join('');
+  document.getElementById('admPills').innerHTML = (S.data.admins || []).map(u => `<span class="pill">${esc(u)}<b data-rm-adm="${esc(u)}">×</b></span>`).join('');
+  document.getElementById('wlPills').innerHTML = (S.data.whitelist || []).map(u => `<span class="pill">${esc(u)}<b data-rm-wl="${esc(u)}">×</b></span>`).join('');
 }
 
 async function runAction(type, extra = {}) {
   const r = await fetch('/api/admin/action', { method: 'POST', headers: hdr(), body: JSON.stringify({ type, ...extra }) });
-  const d = await r.json(); notify(d.message || d.detail || 'Queued'); syncAll();
+  const d = await r.json();
+  notify(d.message || d.detail || 'Queued');
+  syncAll();
 }
-function kickUser(u) { if (confirm(`Kick ${u}?`)) runAction('kick', { target: u }); }
-function sendAnn() { const el = document.getElementById('annInput'); if (!el.value.trim()) return; const v = el.value.trim(); el.value = ''; runAction('announce', { message: v }); }
-function sendLobby() { runAction('create_game', { game: document.getElementById('cgName').value.trim(), players: +document.getElementById('cgP').value || 8, options: document.getElementById('cgOpt').value.trim() }); }
-async function resetWeekly() { if (!confirm('Reset all weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdr() }); notify('Reset'); syncAll(); }
-async function saveQuest() { await fetch('/api/admin/quest', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'set', game: document.getElementById('qGame').value.trim(), num_games: +document.getElementById('qCnt').value || 2, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' }) }); notify('Quest saved'); syncAll(); }
-async function clearQuest() { await fetch('/api/admin/quest', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'clear' }) }); notify('Cleared'); syncAll(); }
-async function saveGotd() { await fetch('/api/admin/gotd', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'set', raw_args: document.getElementById('gInput').value.trim() }) }); notify('GOTD set'); syncAll(); }
-async function clearGotd() { await fetch('/api/admin/gotd', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'clear' }) }); notify('Off'); syncAll(); }
-async function saveCfg() { await fetch('/api/admin/settings', { method: 'POST', headers: hdr(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); notify('Applied'); syncAll(); }
-async function resetQuotas() { const u = document.getElementById('rstUser').value.replace(/^@/, '').trim(); await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdr(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) }); document.getElementById('rstUser').value = ''; notify('Quotas reset'); syncAll(); }
-async function roleOp(op, target) { await fetch('/api/admin/role', { method: 'POST', headers: hdr(), body: JSON.stringify({ op, target }) }); notify('Updated'); syncAll(); }
+
+function kickUser(u) {
+  if (confirm(`Kick ${u}?`)) runAction('kick', { target: u });
+}
 
 async function loadReviews() {
   if (!S.data.is_admin) return;
@@ -1601,18 +1841,22 @@ async function loadReviews() {
   const now = Date.now() / 1e3;
   S.revs = ((await r.json()).reviews || []).filter(x => (x.strikes || 0) > 0 || (x.spam_warnings || 0) > 0 || (x.ai_cooldown_until || 0) > now);
   document.getElementById('revMeta').textContent = `${S.revs.length} active`;
-  document.getElementById('revList').innerHTML = S.revs.length ? S.revs.map(x => `<div class="pod" style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><b>${esc(x.username)}</b><span class="tag v">Strikes ${x.strikes || 0} • Flags ${x.spam_warnings || 0}</span></div><div class="row" style="margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="revAct('${esc(x.username)}','clear_cooldown')">Unbench</button><button class="btn btn-gold btn-sm" onclick="revAct('${esc(x.username)}','cooldown_4h')">+4h</button><button class="btn btn-bad btn-sm" onclick="revAct('${esc(x.username)}','kick')">Kick</button></div></div>`).join('') : '<div class="mono" style="color:var(--dim);font-size:0.8rem">No active flags.</div>';
+  document.getElementById('revList').innerHTML = S.revs.length
+    ? S.revs.map(x => `<div class="pod" style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><b>${esc(x.username)}</b><span class="tag v">Strikes ${x.strikes || 0} • Flags ${x.spam_warnings || 0}</span></div><div class="row" style="margin-top:8px"><button class="btn btn-ghost btn-sm" type="button" data-rev-u="${esc(x.username)}" data-rev-a="clear_cooldown">Unbench</button><button class="btn btn-gold btn-sm" type="button" data-rev-u="${esc(x.username)}" data-rev-a="cooldown_4h">+4h</button><button class="btn btn-bad btn-sm" type="button" data-rev-u="${esc(x.username)}" data-rev-a="kick">Kick</button></div></div>`).join('')
+    : '<div class="mono" style="color:var(--dim);font-size:0.8rem">No active flags.</div>';
 }
-async function revAct(username, action) { const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdr(), body: JSON.stringify({ username, action }) }); const d = await r.json(); notify(d.message || 'Done'); loadReviews(); }
 
 async function pollLogs() {
   if (!S.data.is_admin) return;
   const r = await fetch(`/api/admin/logs?since_id=${S.lastId}`, { headers: hdr() });
   if (!r.ok) return;
   const d = await r.json();
-  if (d.logs?.length) { d.logs.forEach(x => { S.logs.push(x); if (x.id > S.lastId) S.lastId = x.id; }); paintLogs(); }
+  if (d.logs?.length) {
+    d.logs.forEach(x => { S.logs.push(x); if (x.id > S.lastId) S.lastId = x.id; });
+    paintLogs();
+  }
 }
-function setLvl(l) { S.lvl = l; paintLogs(); }
+
 function paintLogs() {
   const q = (document.getElementById('logQ').value || '').toLowerCase().trim();
   const list = S.logs.filter(x => (S.lvl === 'ALL' || x.level === S.lvl) && (!q || x.msg.toLowerCase().includes(q)));
@@ -1620,8 +1864,6 @@ function paintLogs() {
   box.innerHTML = list.map(x => `<div><span style="color:var(--dim)">${esc(x.ts)}</span> <span class="tag ${x.level === 'ERR' ? 'r' : x.level === 'WARN' ? 'g' : 'e'}">${esc(x.level)}</span> ${esc(x.msg)}</div>`).join('');
   box.scrollTop = box.scrollHeight;
 }
-async function wipeLogs() { await fetch('/api/admin/logs/clear', { method: 'POST', headers: hdr() }); S.logs = []; paintLogs(); }
-function copyLogs() { navigator.clipboard.writeText(S.logs.map(x => `${x.ts} [${x.level}] ${x.msg}`).join('\n')).then(() => notify('Copied')); }
 
 async function loadReports() {
   if (!S.data.is_admin) return;
@@ -1632,13 +1874,16 @@ async function loadReports() {
   document.getElementById('rptMeta').textContent = `Total ${d.counts?.total || 0} • Pending ${d.counts?.pending || 0} • Solved ${d.counts?.solved || 0}`;
   paintReports();
 }
+
 function paintReports() {
   const f = document.getElementById('rptFilter').value;
   const list = S.rpts.filter(r => f === 'all' || r.status === f);
-  document.getElementById('rptBody').innerHTML = list.map(r => `<tr style="cursor:pointer" onclick="openDrawer('${esc(r.report_id)}')"><td><span class="tag v">${esc(r.report_id)}</span></td><td><b>${esc(r.reported_against)}</b></td><td class="mono">${ago(r.created_at)}</td><td><span class="tag ${r.status === 'solved' ? 'e' : r.status === 'pending' ? 'r' : 'g'}">${esc(r.status)}</span></td></tr>`).join('');
+  document.getElementById('rptBody').innerHTML = list.map(r => `<tr style="cursor:pointer" data-open-rpt="${esc(r.report_id)}"><td><span class="tag v">${esc(r.report_id)}</span></td><td><b>${esc(r.reported_against)}</b></td><td class="mono">${ago(r.created_at)}</td><td><span class="tag ${r.status === 'solved' ? 'e' : r.status === 'pending' ? 'r' : 'g'}">${esc(r.status)}</span></td></tr>`).join('');
 }
+
 function openDrawer(id) {
-  const r = S.rpts.find(x => x.report_id === id); if (!r) return;
+  const r = S.rpts.find(x => x.report_id === id);
+  if (!r) return;
   S.activeRpt = r;
   document.getElementById('dId').textContent = r.report_id;
   document.getElementById('dMeta').textContent = `vs @${r.reported_against} • by @${r.reported_by} • ${ago(r.created_at)}`;
@@ -1646,11 +1891,155 @@ function openDrawer(id) {
   document.getElementById('dNote').value = r.admin_note || '';
   document.getElementById('drawer').classList.remove('hidden');
 }
-function closeDrawer() { document.getElementById('drawer').classList.add('hidden'); S.activeRpt = null; }
-async function setRpt(status) { if (!S.activeRpt) return; await fetch('/api/admin/reports/update', { method: 'POST', headers: hdr(), body: JSON.stringify({ report_id: S.activeRpt.report_id, status, admin_note: document.getElementById('dNote').value.trim() }) }); notify('Updated'); closeDrawer(); loadReports(); }
-function kickDrawerTarget() { if (S.activeRpt) kickUser(S.activeRpt.reported_against); }
-async function delRpt() { if (!S.activeRpt || !confirm('Delete report?')) return; await fetch(`/api/admin/reports/${encodeURIComponent(S.activeRpt.report_id)}`, { method: 'DELETE', headers: hdr() }); closeDrawer(); loadReports(); }
 
+function closeDrawer() {
+  document.getElementById('drawer').classList.add('hidden');
+  S.activeRpt = null;
+}
+
+function bindUI() {
+  document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => openTab(btn.dataset.tab)));
+  document.getElementById('copyArchiveBtn').addEventListener('click', copyArchive);
+  document.getElementById('refreshBtn').addEventListener('click', syncAll);
+  document.getElementById('qSearch').addEventListener('input', paintRoster);
+  document.getElementById('qFilter').addEventListener('change', paintRoster);
+  document.getElementById('passInput').addEventListener('keydown', e => { if (e.key === 'Enter') unlockStaff(); });
+  document.getElementById('unlockBtn').addEventListener('click', unlockStaff);
+  document.getElementById('lockBtn').addEventListener('click', lockStaff);
+  document.getElementById('actSyncBtn').addEventListener('click', () => runAction('sync_members'));
+  document.getElementById('actFrBtn').addEventListener('click', () => runAction('accept_friend_requests'));
+  document.getElementById('actInvBtn').addEventListener('click', () => runAction('invite_all_members'));
+  document.getElementById('actResetWkBtn').addEventListener('click', async () => {
+    if (!confirm('Reset all weekly counts?')) return;
+    await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdr() });
+    notify('Reset');
+    syncAll();
+  });
+  document.getElementById('reloadRevBtn').addEventListener('click', loadReviews);
+  document.getElementById('copyLogsBtn').addEventListener('click', () => navigator.clipboard.writeText(S.logs.map(x => `${x.ts} [${x.level}] ${x.msg}`).join('\n')).then(() => notify('Copied')));
+  document.getElementById('wipeLogsBtn').addEventListener('click', async () => {
+    await fetch('/api/admin/logs/clear', { method: 'POST', headers: hdr() });
+    S.logs = [];
+    paintLogs();
+  });
+  document.querySelectorAll('.lvl-btn').forEach(b => b.addEventListener('click', () => { S.lvl = b.dataset.lvl; paintLogs(); }));
+  document.getElementById('logQ').addEventListener('input', paintLogs);
+  document.getElementById('sendAnnBtn').addEventListener('click', () => {
+    const el = document.getElementById('annInput');
+    const v = el.value.trim();
+    if (!v) return;
+    el.value = '';
+    runAction('announce', { message: v });
+  });
+  document.getElementById('sendLobbyBtn').addEventListener('click', () => runAction('create_game', {
+    game: document.getElementById('cgName').value.trim(),
+    players: +document.getElementById('cgP').value || 8,
+    options: document.getElementById('cgOpt').value.trim(),
+  }));
+  document.getElementById('saveQuestBtn').addEventListener('click', async () => {
+    await fetch('/api/admin/quest', { method: 'POST', headers: hdr(), body: JSON.stringify({
+      op: 'set', game: document.getElementById('qGame').value.trim(),
+      num_games: +document.getElementById('qCnt').value || 2,
+      min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null,
+      in_gc: document.getElementById('qGc').value === 'gc',
+    })});
+    notify('Quest saved');
+    syncAll();
+  });
+  document.getElementById('clearQuestBtn').addEventListener('click', async () => {
+    await fetch('/api/admin/quest', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'clear' }) });
+    notify('Cleared');
+    syncAll();
+  });
+  document.getElementById('saveGotdBtn').addEventListener('click', async () => {
+    await fetch('/api/admin/gotd', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'set', raw_args: document.getElementById('gInput').value.trim() }) });
+    notify('GOTD set');
+    syncAll();
+  });
+  document.getElementById('clearGotdBtn').addEventListener('click', async () => {
+    await fetch('/api/admin/gotd', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'clear' }) });
+    notify('Off');
+    syncAll();
+  });
+  document.getElementById('saveCfgBtn').addEventListener('click', async () => {
+    await fetch('/api/admin/settings', { method: 'POST', headers: hdr(), body: JSON.stringify({
+      daily_ai_limit: +document.getElementById('lAi').value || 40,
+      daily_quest_user_limit: +document.getElementById('lQ').value || 3,
+      quest_global_cooldown_sec: +document.getElementById('lCd').value || 90,
+      daily_report_user_limit: +document.getElementById('lR').value || 3,
+      maintenance_mode: document.getElementById('lMaint').value === 'true',
+    })});
+    notify('Applied');
+    syncAll();
+  });
+  document.getElementById('resetQuotasBtn').addEventListener('click', async () => {
+    const u = document.getElementById('rstUser').value.replace(/^@/, '').trim();
+    await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdr(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) });
+    document.getElementById('rstUser').value = '';
+    notify('Quotas reset');
+    syncAll();
+  });
+  document.getElementById('rptFilter').addEventListener('change', paintReports);
+  document.getElementById('addAdmBtn').addEventListener('click', async () => {
+    const el = document.getElementById('roleUser');
+    const u = el.value.replace(/^@/, '').trim();
+    if (!u) return;
+    el.value = '';
+    await fetch('/api/admin/role', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'add_admin', target: u }) });
+    notify('Updated');
+    syncAll();
+  });
+  document.getElementById('addWlBtn').addEventListener('click', async () => {
+    const el = document.getElementById('roleUser');
+    const u = el.value.replace(/^@/, '').trim();
+    if (!u) return;
+    el.value = '';
+    await fetch('/api/admin/role', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'add_whitelist', target: u }) });
+    notify('Updated');
+    syncAll();
+  });
+  document.getElementById('closeDrawerBtn').addEventListener('click', closeDrawer);
+  document.getElementById('drawer').addEventListener('click', e => { if (e.target.id === 'drawer') closeDrawer(); });
+  document.querySelectorAll('[data-rpt]').forEach(b => b.addEventListener('click', async () => {
+    if (!S.activeRpt) return;
+    await fetch('/api/admin/reports/update', { method: 'POST', headers: hdr(), body: JSON.stringify({
+      report_id: S.activeRpt.report_id, status: b.dataset.rpt, admin_note: document.getElementById('dNote').value.trim(),
+    })});
+    notify('Updated');
+    closeDrawer();
+    loadReports();
+  }));
+  document.getElementById('kickDrawerBtn').addEventListener('click', () => { if (S.activeRpt) kickUser(S.activeRpt.reported_against); });
+  document.getElementById('delDrawerBtn').addEventListener('click', async () => {
+    if (!S.activeRpt || !confirm('Delete report?')) return;
+    await fetch(`/api/admin/reports/${encodeURIComponent(S.activeRpt.report_id)}`, { method: 'DELETE', headers: hdr() });
+    closeDrawer();
+    loadReports();
+  });
+
+  document.body.addEventListener('click', async e => {
+    const t = e.target;
+    if (t.dataset.kick) return kickUser(t.dataset.kick);
+    if (t.dataset.rmAdm) {
+      await fetch('/api/admin/role', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) });
+      return syncAll();
+    }
+    if (t.dataset.rmWl) {
+      await fetch('/api/admin/role', { method: 'POST', headers: hdr(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) });
+      return syncAll();
+    }
+    if (t.dataset.revU && t.dataset.revA) {
+      const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdr(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) });
+      const d = await r.json();
+      notify(d.message || 'Done');
+      return loadReviews();
+    }
+    const row = t.closest('[data-open-rpt]');
+    if (row) openDrawer(row.dataset.openRpt);
+  });
+}
+
+bindUI();
 syncAll();
 setInterval(syncAll, 15000);
 setInterval(pollLogs, 2500);
@@ -1668,7 +2057,13 @@ def dashboard_ui():
 @app.get("/health")
 def health():
     tracked = members_col.count_documents({"in_gc": {"$ne": False}}) if members_col is not None else 0
-    return {"status": "online", "bot": BOT_NAME, "mongo_connected": members_col is not None, "tracked_members_in_gc": tracked, "buffered_users": len(pending_updates)}
+    return {
+        "status": "online",
+        "bot": BOT_NAME,
+        "mongo_connected": members_col is not None,
+        "tracked_members_in_gc": tracked,
+        "buffered_users": len(pending_updates),
+    }
 
 
 @app.post("/rate_profile_result")
@@ -1688,7 +2083,11 @@ def rate_profile_result(payload: ProfileRatingPayload, x_bot_secret: str = Heade
     review_text = score_profile_review(username, payload.profile_data or {}, image_b64=payload.image_b64 or "")
     used_6h = record_successful_rate_profile_use(username, now_ts=now_ts)
     if profiles_col is not None:
-        profiles_col.update_one({"_id": username.lower()}, {"$set": {"username": username, "profile_data": payload.profile_data or {}, "last_review": review_text, "updated_at": now_ts}}, upsert=True)
+        profiles_col.update_one(
+            {"_id": username.lower()},
+            {"$set": {"username": username, "profile_data": payload.profile_data or {}, "last_review": review_text, "updated_at": now_ts}},
+            upsert=True,
+        )
     msg = f"{review_text} [{used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h]"
     enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
     return {"status": "ok", "review": review_text, "used_in_6h": used_6h}
@@ -1715,14 +2114,30 @@ def api_dashboard(x_admin_secret: str = Header(default="")):
             uname = m.get("username", "")
             low = uname.lower()
             role = "ADMIN" if low in admins_set else "WHITELIST" if low in wl_set else "MEMBER"
-            item = {"username": uname, "role": role, "in_gc": m.get("in_gc", True) is not False, "weekly_msgs": m.get("weekly_msgs", 0), "total_msgs": m.get("total_msgs", 0), "last_seen": m.get("last_seen", 0)}
+            item = {
+                "username": uname, "role": role, "in_gc": m.get("in_gc", True) is not False,
+                "weekly_msgs": m.get("weekly_msgs", 0), "total_msgs": m.get("total_msgs", 0), "last_seen": m.get("last_seen", 0),
+            }
             if authed:
-                item.update({"ai_used": int(m.get("ai_daily_used", 0)) if m.get("ai_day_key") == ai_day else 0, "quest_used": int(m.get("quest_daily_used", 0)) if m.get("quest_day_key") == q_day else 0, "spam_warnings": int(m.get("spam_warnings", 0))})
+                item.update({
+                    "ai_used": int(m.get("ai_daily_used", 0)) if m.get("ai_day_key") == ai_day else 0,
+                    "quest_used": int(m.get("quest_daily_used", 0)) if m.get("quest_day_key") == q_day else 0,
+                    "spam_warnings": int(m.get("spam_warnings", 0)),
+                })
             members.append(item)
     if not authed:
         return {"bot": BOT_NAME, "is_admin": False, "last_week_top10": cfg.get("last_week_top10"), "members": members}
     now = time.time()
-    return {"bot": BOT_NAME, "is_admin": True, "active_host": active_host["device_id"], "host_online": bool(active_host["device_id"] and (now - active_host["last_seen"]) <= HOST_TIMEOUT_SEC), "admins": cfg.get("admins", []), "whitelist": cfg.get("whitelist", []), "daily_quest": cfg.get("daily_quest"), "last_week_top10": cfg.get("last_week_top10"), "gotd": cfg.get("gotd"), "daily_ai_limit": ai_lim, "daily_quest_user_limit": q_lim, "quest_global_cooldown_sec": q_cd, "daily_report_user_limit": r_lim, "report_counts": get_report_counts(), "maintenance_mode": maint, "last_member_sync_ts": cfg.get("last_member_sync_ts", 0.0), "last_member_sync_stats": cfg.get("last_member_sync_stats", {}), "pending_actions": get_pending_actions_summary(), "members": members, "buffered_updates": len(pending_updates)}
+    return {
+        "bot": BOT_NAME, "is_admin": True, "active_host": active_host["device_id"],
+        "host_online": bool(active_host["device_id"] and (now - active_host["last_seen"]) <= HOST_TIMEOUT_SEC),
+        "admins": cfg.get("admins", []), "whitelist": cfg.get("whitelist", []),
+        "daily_quest": cfg.get("daily_quest"), "last_week_top10": cfg.get("last_week_top10"), "gotd": cfg.get("gotd"),
+        "daily_ai_limit": ai_lim, "daily_quest_user_limit": q_lim, "quest_global_cooldown_sec": q_cd,
+        "daily_report_user_limit": r_lim, "report_counts": get_report_counts(), "maintenance_mode": maint,
+        "last_member_sync_ts": cfg.get("last_member_sync_ts", 0.0), "last_member_sync_stats": cfg.get("last_member_sync_stats", {}),
+        "pending_actions": get_pending_actions_summary(), "members": members, "buffered_updates": len(pending_updates),
+    }
 
 
 @app.get("/api/admin/reviews")
@@ -1731,7 +2146,15 @@ def api_admin_reviews(x_admin_secret: str = Header(default="")):
     if ai_reviews_col is None:
         return {"reviews": []}
     now = time.time()
-    return {"reviews": list(ai_reviews_col.find({"$or": [{"strikes": {"$gt": 0}}, {"spam_warnings": {"$gt": 0}}, {"ai_cooldown_until": {"$gt": now}}]}, {"_id": 0}).sort([("ai_cooldown_until", -1), ("strikes", -1), ("spam_warnings", -1)]).limit(200))}
+    docs = list(
+        ai_reviews_col.find(
+            {"$or": [{"strikes": {"$gt": 0}}, {"spam_warnings": {"$gt": 0}}, {"ai_cooldown_until": {"$gt": now}}]},
+            {"_id": 0},
+        )
+        .sort([("ai_cooldown_until", -1), ("strikes", -1), ("spam_warnings", -1)])
+        .limit(200)
+    )
+    return {"reviews": docs}
 
 
 @app.post("/api/admin/reviews/action")
@@ -1797,7 +2220,17 @@ def api_admin_settings(payload: SettingsPayload, x_admin_secret: str = Header(de
     verify_admin_token(x_admin_secret)
     if config_col is None:
         raise HTTPException(status_code=503, detail="MONGODB NOT CONNECTED")
-    config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_ai_limit": max(1, min(200, payload.daily_ai_limit)), "daily_quest_user_limit": max(1, min(20, payload.daily_quest_user_limit)), "quest_global_cooldown_sec": max(15.0, min(300.0, payload.quest_global_cooldown_sec)), "daily_report_user_limit": max(1, min(20, payload.daily_report_user_limit)), "maintenance_mode": bool(payload.maintenance_mode)}}, upsert=True)
+    config_col.update_one(
+        {"_id": "bot_config"},
+        {"$set": {
+            "daily_ai_limit": max(1, min(200, payload.daily_ai_limit)),
+            "daily_quest_user_limit": max(1, min(20, payload.daily_quest_user_limit)),
+            "quest_global_cooldown_sec": max(15.0, min(300.0, payload.quest_global_cooldown_sec)),
+            "daily_report_user_limit": max(1, min(20, payload.daily_report_user_limit)),
+            "maintenance_mode": bool(payload.maintenance_mode),
+        }},
+        upsert=True,
+    )
     return {"status": "ok", "message": "Settings updated"}
 
 
@@ -1816,11 +2249,21 @@ def api_admin_reset_limits(payload: ResetLimitsPayload, x_admin_secret: str = He
     target_all = payload.scope == "all" or not payload.target.strip()
     key = payload.target.lstrip("@").strip().lower()
     if unset:
-        (members_col.update_many({}, {"$set": unset}) if target_all else members_col.update_one({"_id": key}, {"$set": unset}))
-    for cache, lock, kinds in ((ai_usage_cache, ai_usage_lock, ("ai", "both", "all")), (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")), (report_usage_cache, report_usage_lock, ("report", "all"))):
+        if target_all:
+            members_col.update_many({}, {"$set": unset})
+        else:
+            members_col.update_one({"_id": key}, {"$set": unset})
+    for cache, lock, kinds in (
+        (ai_usage_cache, ai_usage_lock, ("ai", "both", "all")),
+        (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")),
+        (report_usage_cache, report_usage_lock, ("report", "all")),
+    ):
         if payload.kind in kinds:
             with lock:
-                (cache.clear() if target_all else cache.pop(key, None))
+                if target_all:
+                    cache.clear()
+                else:
+                    cache.pop(key, None)
     if payload.kind in ("rateprofile", "all") and profiles_col is not None:
         with rate_profile_lock:
             if target_all:
@@ -1842,7 +2285,11 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
         _flush_pending_before_weekly_reset()
         snap = _capture_last_week_top10_snapshot(boundary, now_ts)
         members_col.update_many({}, {"$set": {"weekly_msgs": 0}})
-        config_col.update_one({"_id": "bot_config"}, {"$set": {"last_reset_ts": boundary, "last_week_top10": snap, "last_week_top10_announced_ts": boundary}}, upsert=True)
+        config_col.update_one(
+            {"_id": "bot_config"},
+            {"$set": {"last_reset_ts": boundary, "last_week_top10": snap, "last_week_top10_announced_ts": boundary}},
+            upsert=True,
+        )
         if snap.get("entries"):
             _queue_weekly_top10_announcement(snap)
     return {"status": "ok", "message": "Weekly tallies zeroed"}
@@ -1874,7 +2321,15 @@ def api_admin_quest(payload: QuestPayload, x_admin_secret: str = Header(default=
         return {"status": "ok", "message": "Quest cleared"}
     if not payload.game.strip():
         raise HTTPException(status_code=400, detail="GAME NAME REQUIRED")
-    saved = save_daily_quest({"game": payload.game.strip(), "num_games": max(1, min(5, int(payload.num_games or 2))), "min_players": infer_min_players(payload.game, payload.min_players), "in_gc": payload.in_gc}, set_by="Hub")
+    saved = save_daily_quest(
+        {
+            "game": payload.game.strip(),
+            "num_games": max(1, min(5, int(payload.num_games or 2))),
+            "min_players": infer_min_players(payload.game, payload.min_players),
+            "in_gc": payload.in_gc,
+        },
+        set_by="Hub",
+    )
     return {"status": "ok", "message": f"Quest saved: {saved['game'].title()}"}
 
 
@@ -1920,7 +2375,10 @@ def api_admin_reports_update(payload: ReportUpdatePayload, x_admin_secret: str =
     if payload.status not in REPORT_STATUS_META:
         raise HTTPException(status_code=400, detail="INVALID REPORT STATUS")
     rid = normalize_report_id(payload.report_id)
-    res = reports_col.update_one({"_id": rid}, {"$set": {"status": payload.status, "admin_note": payload.admin_note.strip()[:250], "handled_by": (payload.handled_by or "Hub").strip()[:40], "updated_at": time.time()}})
+    res = reports_col.update_one(
+        {"_id": rid},
+        {"$set": {"status": payload.status, "admin_note": payload.admin_note.strip()[:250], "handled_by": (payload.handled_by or "Hub").strip()[:40], "updated_at": time.time()}},
+    )
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="REPORT NOT FOUND")
     return {"status": "ok", "message": f"{rid} updated"}
@@ -1980,7 +2438,11 @@ def poll_actions(device_id: str = "", x_bot_secret: str = Header(default="")):
 @app.get("/event")
 def event_status():
     tracked = members_col.count_documents({"in_gc": {"$ne": False}}) if members_col is not None else 0
-    return {"endpoint": "/event", "method_for_bot": "POST", "status": "ready", "bot": BOT_NAME, "active_host": active_host["device_id"], "mongo_connected": members_col is not None, "tracked_members_in_gc": tracked, "buffered_users": len(pending_updates)}
+    return {
+        "endpoint": "/event", "method_for_bot": "POST", "status": "ready", "bot": BOT_NAME,
+        "active_host": active_host["device_id"], "mongo_connected": members_col is not None,
+        "tracked_members_in_gc": tracked, "buffered_users": len(pending_updates),
+    }
 
 
 @app.post("/sync_members")
@@ -2004,7 +2466,15 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
         cfg = get_config()
         excl = list(scanned | {u.lower() for u in cfg.get("admins", [])} | {u.lower() for u in cfg.get("whitelist", [])})
         removed = members_col.update_many({"_id": {"$nin": excl}, "in_gc": {"$ne": False}}, {"$set": {"in_gc": False, "removed_at": now_ts}}).modified_count
-    config_col.update_one({"_id": "bot_config"}, {"$set": {"last_member_sync_date": datetime.now(IST).strftime("%Y-%m-%d"), "last_member_sync_ts": now_ts, "last_member_sync_stats": {"scanned": len(scanned), "added": inserted, "removed": removed}}}, upsert=True)
+    config_col.update_one(
+        {"_id": "bot_config"},
+        {"$set": {
+            "last_member_sync_date": datetime.now(IST).strftime("%Y-%m-%d"),
+            "last_member_sync_ts": now_ts,
+            "last_member_sync_stats": {"scanned": len(scanned), "added": inserted, "removed": removed},
+        }},
+        upsert=True,
+    )
     return {"status": "ok", "scanned": len(scanned), "added": inserted, "removed": removed}
 
 
