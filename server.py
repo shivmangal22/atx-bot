@@ -1210,14 +1210,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 
 
 # ==============================================================================
-# DARK TELEMETRY STUDIO (SIDEBAR + SVG CHARTS + 24H ACTIVE/DEAD + STAFF GATE)
+# MOBILE-FIRST DARK TELEMETRY STUDIO (SIDEBAR + SVG CHARTS + 24H + STAFF GATE)
 # ==============================================================================
 
 DASHBOARD_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ATX // Telemetry Studio</title>
 <style>
   :root {
@@ -1238,113 +1238,132 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     --rose-s: rgba(244, 63, 94, 0.16);
   }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
+  html, body {
     background: radial-gradient(circle at 80% 0%, rgba(124, 58, 237, 0.12), transparent 42%), var(--bg);
     color: var(--ink);
     font-family: Inter, system-ui, -apple-system, sans-serif;
-    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: clip;
   }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .layout { display: grid; grid-template-columns: 228px 1fr; min-height: 100vh; }
-  @media (max-width: 880px) {
-    .layout { grid-template-columns: 1fr; }
-    .sidebar { position: sticky; top: 0; z-index: 30; flex-direction: row; align-items: center; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line); }
-    .brand { border-bottom: none; border-right: 1px solid var(--line); margin-bottom: 0; padding: 4px 12px 4px 4px; flex-shrink: 0; }
-    .nav-btn { width: auto; flex-shrink: 0; }
-  }
+
+  .layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100dvh; }
   .sidebar {
-    background: var(--rail);
-    border-right: 1px solid var(--line);
-    padding: 18px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    background: var(--rail); border-right: 1px solid var(--line);
+    padding: 16px 12px; display: flex; flex-direction: column; gap: 6px;
   }
-  .brand { padding: 4px 10px 16px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+  .brand { padding: 4px 10px 14px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
   .brand-top { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); flex-shrink: 0; }
   .dot.live { background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
   .brand-sub { font-size: 0.72rem; color: var(--dim); margin-top: 3px; }
   .nav-btn {
     width: 100%; text-align: left; background: transparent; color: var(--dim);
     border: 1px solid transparent; padding: 10px 12px; border-radius: 10px;
-    font: inherit; font-size: 0.84rem; font-weight: 600; cursor: pointer;
+    font: inherit; font-size: 0.84rem; font-weight: 600; cursor: pointer; min-height: 40px;
   }
   .nav-btn:hover { color: var(--ink); background: var(--card); }
   .nav-btn.active { color: #fff; background: var(--violet); }
-  .main { padding: 18px 20px 64px; max-width: 1240px; width: 100%; margin: 0 auto; }
+
+  .main { padding: 14px 14px 64px; max-width: 1240px; width: 100%; min-width: 0; margin: 0 auto; }
 
   .topbar {
-    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; margin-bottom: 16px;
+    display: flex; flex-direction: column; gap: 10px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 14px;
   }
-  .search-wrap { flex: 1 1 260px; max-width: 440px; }
+  @media (min-width: 700px) {
+    .topbar { flex-direction: row; justify-content: space-between; align-items: center; padding: 12px 16px; }
+    .main { padding: 18px 20px 64px; }
+  }
+  .search-wrap { flex: 1 1 220px; min-width: 0; max-width: 440px; }
+
   input, select {
-    width: 100%; background: var(--bg); color: var(--ink); border: 1px solid var(--line);
-    border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 0.84rem; outline: none;
+    width: 100%; min-width: 0; background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px;
   }
+  @media (min-width: 700px) { input, select { font-size: 0.84rem; min-height: 38px; padding: 8px 12px; } }
   input:focus, select:focus { border-color: var(--violet); }
 
-  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-  @media (max-width: 720px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
-  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
-  .kpi .k { font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
-  .kpi .v { font-size: 1.55rem; font-weight: 800; margin-top: 4px; }
+  .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; min-width: 0; }
+  .kpi .k { font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
 
-  .grid-main { display: grid; grid-template-columns: 1.65fr 1fr; gap: 16px; margin-bottom: 16px; }
-  @media (max-width: 960px) { .grid-main { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
-  .card-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
-  .card-h h2 { font-size: 0.96rem; font-weight: 700; }
-  .card-h p { font-size: 0.76rem; color: var(--dim); }
+  .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+  @media (min-width: 960px) { .grid-main { grid-template-columns: 1.65fr 1fr; gap: 16px; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; min-width: 0; }
+  @media (min-width: 700px) { .card { padding: 16px; } }
+  .card-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
+  .card-h h2 { font-size: 0.95rem; font-weight: 700; }
+  .card-h p { font-size: 0.75rem; color: var(--dim); }
 
-  .btn { background: var(--violet); color: #fff; border: 1px solid var(--violet); padding: 8px 13px; border-radius: 9px; font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .btn {
+    background: var(--violet); color: #fff; border: 1px solid var(--violet);
+    padding: 9px 13px; border-radius: 9px; font: inherit; font-size: 0.8rem; font-weight: 700;
+    cursor: pointer; white-space: nowrap; min-height: 40px;
+  }
+  @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.78rem; } }
   .btn:hover { filter: brightness(1.08); }
-  .btn-sm { padding: 5px 10px; font-size: 0.73rem; }
+  .btn-sm { padding: 6px 10px; font-size: 0.74rem; min-height: 34px; }
   .btn-ghost { background: var(--card-2); color: var(--ink); border-color: var(--line); }
   .btn-e { background: var(--emerald-s); color: #6ee7b7; border-color: rgba(16,185,129,0.35); }
   .btn-g { background: var(--gold-s); color: #fde047; border-color: rgba(234,179,8,0.35); }
   .btn-r { background: var(--rose-s); color: #fda4af; border-color: rgba(244,63,94,0.35); }
 
-  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.69rem; font-weight: 700; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.69rem; font-weight: 700; white-space: nowrap; }
   .tag.v { background: var(--violet-s); color: #c4b5fd; }
   .tag.e { background: var(--emerald-s); color: #6ee7b7; }
   .tag.g { background: var(--gold-s); color: #fde047; }
   .tag.r { background: var(--rose-s); color: #fda4af; }
   .tag.d { background: var(--card-2); color: var(--dim); }
 
-  .tbl-wrap { overflow: auto; max-height: 400px; border: 1px solid var(--line); border-radius: 10px; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
-  th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-  th { background: var(--card-2); color: var(--dim); font-size: 0.7rem; text-transform: uppercase; position: sticky; top: 0; }
+  .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  th, td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { background: var(--card-2); color: var(--dim); font-size: 0.68rem; text-transform: uppercase; position: sticky; top: 0; }
 
   .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .legend { display: flex; flex-direction: column; gap: 8px; font-size: 0.8rem; }
+  .legend { display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; }
   .legend span { display: flex; align-items: center; gap: 8px; }
-  .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 
-  .cmd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
-  .cmd-card { background: var(--card-2); border: 1px solid var(--line); border-radius: 11px; padding: 12px; }
-  .cmd-card code { color: #c4b5fd; font-weight: 700; }
+  .cmd-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  @media (min-width: 600px) { .cmd-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); } }
+  .cmd-card { background: var(--card-2); border: 1px solid var(--line); border-radius: 11px; padding: 12px; min-width: 0; }
+  .cmd-card code { color: #c4b5fd; font-weight: 700; word-break: break-word; }
   .cmd-card.staff code { color: #fde047; }
   .cmd-card p { color: var(--dim); font-size: 0.78rem; margin-top: 4px; }
 
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .grow { flex: 1 1 180px; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
-  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  @media (max-width: 640px) { .grid-4 { grid-template-columns: repeat(2, 1fr); } }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+  .grow { flex: 1 1 170px; min-width: 0; }
+  .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  @media (min-width: 780px) { .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } }
+  .grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  @media (min-width: 640px) { .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .list-stack { display: flex; flex-direction: column; gap: 7px; }
-  .item-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; font-size: 0.79rem; }
-  .log-box { background: #07080d; border: 1px solid var(--line); border-radius: 10px; height: 240px; overflow-y: auto; padding: 10px; font-size: 0.75rem; line-height: 1.55; }
+  .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; font-size: 0.79rem; min-width: 0; }
+  .log-box { background: #07080d; border: 1px solid var(--line); border-radius: 10px; height: 220px; overflow: auto; padding: 10px; font-size: 0.74rem; line-height: 1.55; }
   .pill-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; background: var(--card-2); border: 1px solid var(--line); padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; background: var(--card-2); border: 1px solid var(--line); padding: 5px 10px; border-radius: 999px; font-size: 0.76rem; }
   .pill b { color: var(--rose); cursor: pointer; }
-  .drawer { position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 90; display: flex; justify-content: flex-end; }
-  .drawer-in { width: min(440px, 100%); height: 100%; background: var(--card); border-left: 1px solid var(--line); padding: 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .toast { position: fixed; bottom: 18px; right: 18px; background: var(--card-2); border: 1px solid var(--violet); color: var(--ink); padding: 10px 16px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; z-index: 120; }
+
+  .drawer { position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 90; display: flex; justify-content: flex-end; }
+  .drawer-in { width: 100%; max-width: 440px; height: 100%; background: var(--card); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--violet); color: var(--ink); padding: 10px 14px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; z-index: 120; }
   .hidden { display: none !important; }
+
+  @media (max-width: 880px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .sidebar {
+      position: sticky; top: 0; z-index: 30; flex-direction: row; align-items: center;
+      overflow-x: auto; -webkit-overflow-scrolling: touch; border-right: none; border-bottom: 1px solid var(--line);
+      padding: 10px 12px; gap: 6px;
+    }
+    .brand { border-bottom: none; border-right: 1px solid var(--line); margin-bottom: 0; padding: 2px 12px 2px 2px; flex-shrink: 0; }
+    .brand-sub { display: none; }
+    .nav-btn { width: auto; flex-shrink: 0; padding: 8px 12px; font-size: 0.8rem; }
+  }
 </style>
 </head>
 <body>
@@ -1363,7 +1382,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div class="topbar">
       <div class="search-wrap"><input id="qSearch" placeholder="Search member handle..."></div>
       <div class="row">
-        <select id="qFilter" style="width:140px">
+        <select id="qFilter" style="width:136px">
           <option value="in_gc">In GC</option>
           <option value="active">Active</option>
           <option value="inactive">Zero Msg</option>
@@ -1388,7 +1407,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div><h2>Daily Messages (7D)</h2><p>Logged GC chatter per day (IST)</p></div>
             <span class="tag v" id="total7dTag">0 msgs</span>
           </div>
-          <svg id="lineChart" viewBox="0 0 600 210" style="width:100%;height:auto;display:block"></svg>
+          <svg id="lineChart" viewBox="0 0 600 210" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
         </div>
 
         <div class="card" style="margin-bottom:0">
@@ -1397,7 +1416,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <span class="tag e" id="pulseTag">0% live</span>
           </div>
           <div class="donut-wrap">
-            <svg id="donutChart" width="140" height="140" viewBox="0 0 140 140"></svg>
+            <svg id="donutChart" width="132" height="132" viewBox="0 0 140 140" style="flex-shrink:0"></svg>
             <div class="legend">
               <span><i class="sw" style="background:var(--emerald)"></i>Active 24h: <b id="legAct">0</b></span>
               <span><i class="sw" style="background:var(--gold)"></i>Dead 24h: <b id="legDead">0</b></span>
@@ -1407,7 +1426,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <div class="grid-main" style="margin-top:16px">
+      <div class="grid-main" style="margin-top:14px">
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>Weekly Roster</h2><p>Resets Tuesday 5:00 PM IST</p></div></div>
           <div class="tbl-wrap">
@@ -1429,7 +1448,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div><h2>Last Top 10</h2><p id="archSub">!lasttop snapshot</p></div>
             <button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button>
           </div>
-          <div class="list-stack" id="archList"><div class="card-h"><p>No snapshot yet.</p></div></div>
+          <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No snapshot yet.</span></div></div>
         </div>
       </div>
     </section>
@@ -1458,7 +1477,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </section>
 
     <section id="view-staff" class="hidden">
-      <div class="card" id="authBox" style="max-width:440px;margin:24px auto">
+      <div class="card" id="authBox" style="max-width:440px;margin:16px auto">
         <div class="card-h"><div><h2>Staff Gate</h2><p>Enter admin passcode</p></div></div>
         <div class="row">
           <div class="grow"><input type="password" id="passIn" placeholder="Admin passcode"></div>
@@ -1488,19 +1507,21 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </div>
           <div class="card">
             <div class="card-h"><h2>Spawn Lobby (!cgame)</h2></div>
-            <div class="row" style="margin-bottom:8px"><div class="grow"><input id="cgGame" placeholder="Game"></div><div style="width:86px"><input id="cgP" type="number" value="8" min="4" max="20"></div></div>
+            <div class="row" style="margin-bottom:8px"><div class="grow"><input id="cgGame" placeholder="Game"></div><div style="width:92px"><input id="cgP" type="number" value="8" min="4" max="20"></div></div>
             <div class="row"><div class="grow"><input id="cgOpt" placeholder="Options"></div><button class="btn" type="button" id="btnSpawn">Spawn</button></div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-h"><div><h2>Daily Quest</h2><p id="qStat">None set</p></div></div>
-          <div class="row">
-            <div class="grow"><input id="qGame" placeholder="Game"></div>
-            <div style="width:130px"><select id="qGc"><option value="gc">In GC</option><option value="nogc">Outside</option></select></div>
-            <div style="width:76px"><input id="qCnt" type="number" value="2" min="1" max="5"></div>
-            <div style="width:84px"><input id="qMin" type="number" placeholder="Min P"></div>
-            <button class="btn" type="button" id="btnSaveQ">Save</button>
+          <div class="grid-4">
+            <input id="qGame" placeholder="Game">
+            <select id="qGc"><option value="gc">In GC</option><option value="nogc">Outside</option></select>
+            <input id="qCnt" type="number" value="2" min="1" max="5">
+            <input id="qMin" type="number" placeholder="Min P">
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn" type="button" id="btnSaveQ">Save Quest</button>
             <button class="btn btn-r" type="button" id="btnClearQ">Clear</button>
           </div>
         </div>
@@ -1526,7 +1547,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="card-h"><h2>Reset Quotas</h2></div>
           <div class="row">
             <div class="grow"><input id="rstUser" placeholder="Handle (blank = all)"></div>
-            <div style="width:180px"><select id="rstKind"><option value="all">All</option><option value="rateprofile">RateProfile 6h</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option></select></div>
+            <div class="grow"><select id="rstKind"><option value="all">All</option><option value="rateprofile">RateProfile 6h</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option></select></div>
             <button class="btn btn-g" type="button" id="btnRst">Reset</button>
           </div>
         </div>
@@ -1537,7 +1558,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div class="list-stack" id="revList"></div>
           </div>
           <div class="card">
-            <div class="card-h"><div><h2>Reports</h2><p id="rptMeta">0 total</p></div><select id="rptFilter" style="width:130px"><option value="all">All</option><option value="pending">Pending</option><option value="taking_action">Acting</option><option value="solved">Solved</option><option value="useless">Fun</option></select></div>
+            <div class="card-h"><div><h2>Reports</h2><p id="rptMeta">0 total</p></div><select id="rptFilter" style="width:136px"><option value="all">All</option><option value="pending">Pending</option><option value="taking_action">Acting</option><option value="solved">Solved</option><option value="useless">Fun</option></select></div>
             <div class="list-stack" id="rptList"></div>
           </div>
         </div>
@@ -1572,7 +1593,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <div class="drawer-in">
     <div class="card-h"><h2 class="mono" id="dId">RPT-0</h2><button class="btn btn-ghost btn-sm" type="button" id="btnCloseDr">Close</button></div>
     <p class="mono" style="color:var(--dim);font-size:0.78rem" id="dMeta"></p>
-    <div class="item-row" id="dReason"></div>
+    <div class="item-row" id="dReason" style="word-break:break-word"></div>
     <input id="dNote" placeholder="Resolution note...">
     <div class="grid-2">
       <button class="btn btn-g btn-sm" type="button" data-rpt="taking_action">Acting</button>
@@ -2055,7 +2076,8 @@ def api_admin_reviews_action(payload: ReviewActionPayload, x_admin_secret: str =
             ai_reviews_col.update_one({"_id": key}, {"$set": {"strikes": 0, "spam_warnings": 0, "ai_cooldown_until": 0.0, "review_status": "reset"}}, upsert=True)
         return {"status": "ok", "message": f"Zeroed flags for {target}"}
     if act == "warn_gc":
-        enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(payload.note.strip() or f"📣 Staff ping for @{target}: keep prompts & chat clean.", use_prefix=False)})
+        msg = payload.note.strip() or f"📣 Staff ping for @{target}: keep prompts & chat clean."
+        enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
         return {"status": "ok", "message": f"Queued ping for {target}"}
     if act == "kick":
         enqueue_dashboard_action({"type": "kick", "targets": [target]})
