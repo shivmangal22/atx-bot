@@ -21,7 +21,7 @@ ADMIN_SECRET = os.getenv("ADMIN_SECRET", "")
 MONGO_URI = os.getenv("MONGO_URI", "")
 
 BOT_NAME = "ATXBOT"
-BOT_ALIASES = ("atxbot")
+BOT_ALIASES = ("atxbot",)
 PREFIX = "!"
 BOT_TAG_PREFIX = "XAI •"
 GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
@@ -188,7 +188,7 @@ reports_col = db["reports"] if db is not None else None
 ai_reviews_col = db["ai_reviews"] if db is not None else None
 profiles_col = db["profiles"] if db is not None else None
 
-DEFAULT_ADMINS = ["Accelerate", "ATXBOT", "Chama9","Minioz", "Malloc"]
+DEFAULT_ADMINS = ["Accelerate", "ATXBOT", "Chama9", "Minioz", "Malloc"]
 
 buffer_lock = threading.Lock()
 pending_updates: dict[str, dict] = {}
@@ -1897,7 +1897,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 
 
 # ==============================================================================
-# MODERN, READABLE, SECURED ADMIN COMMAND CENTER UI + LIVE TERMUX TERMINAL
+# ATX ARENA • WARM OBSIDIAN & GOLD COMMAND CENTER UI + LIVE CONSOLE
 # ==============================================================================
 
 DASHBOARD_HTML = """<!DOCTYPE html>
@@ -1905,33 +1905,40 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-<title>ATXBOT • Command Center</title>
+<title>ATXBOT • Arena Hub</title>
 <style>
   :root {
-    --bg: #0b120e;
-    --surface: #121c17;
-    --surface-2: #192620;
-    --surface-3: #203129;
-    --border: #283c32;
-    --border-strong: #3c5c4c;
-    --text: #eef6f0;
-    --text-muted: #9eb3a6;
-    --accent: #34d399;
-    --accent-dim: rgba(52, 211, 153, 0.14);
-    --amber: #fbbf24;
-    --amber-dim: rgba(251, 191, 36, 0.14);
-    --red: #f87171;
-    --red-dim: rgba(248, 113, 113, 0.14);
-    --radius: 12px;
+    --bg: #0c0d12;
+    --bg-grad: radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.11), transparent 42%),
+               radial-gradient(circle at 90% 8%, rgba(56, 189, 248, 0.08), transparent 40%),
+               #0c0d12;
+    --surface: #141720;
+    --surface-2: #1b202c;
+    --surface-3: #232939;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(245, 158, 11, 0.34);
+    --text: #f3f4f8;
+    --text-muted: #9aa2b8;
+    --accent: #f59e0b;
+    --accent-ink: #171004;
+    --accent-dim: rgba(245, 158, 11, 0.15);
+    --sky: #38bdf8;
+    --sky-dim: rgba(56, 189, 248, 0.15);
+    --ok: #22c55e;
+    --ok-dim: rgba(34, 197, 94, 0.15);
+    --red: #fb7185;
+    --red-dim: rgba(251, 113, 133, 0.15);
+    --radius: 16px;
+    --radius-sm: 11px;
   }
   *, *::before, *::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
   body {
-    background: var(--bg);
+    background: var(--bg-grad);
     color: var(--text);
     min-height: 100vh;
     font-size: 14px;
@@ -1942,128 +1949,126 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     position: sticky;
     top: 0;
     z-index: 100;
-    background: rgba(11, 18, 14, 0.94);
-    backdrop-filter: blur(10px);
+    background: rgba(12, 13, 18, 0.85);
+    backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--border);
   }
   .nav-inner {
-    max-width: 1040px;
+    max-width: 1080px;
     margin: 0 auto;
-    padding: 12px 16px;
+    padding: 14px 18px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
   }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .brand-dot {
-    width: 10px; height: 10px; border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 10px rgba(52, 211, 153, 0.7);
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-badge {
+    width: 36px; height: 36px; border-radius: 11px;
+    background: linear-gradient(135deg, #f59e0b, #fbbf24);
+    color: var(--accent-ink);
+    font-weight: 800; font-size: 0.88rem;
+    display: grid; place-items: center;
+    box-shadow: 0 6px 18px rgba(245, 158, 11, 0.25);
   }
-  .brand-title { font-size: 1rem; font-weight: 700; color: var(--text); }
-  .brand-sub { font-size: 0.75rem; color: var(--text-muted); }
-  .nav-links { display: flex; gap: 6px; flex-wrap: wrap; }
+  .brand-title { font-size: 1.05rem; font-weight: 800; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 0.76rem; color: var(--text-muted); }
+  .nav-links {
+    display: flex; gap: 6px; flex-wrap: wrap;
+    background: var(--surface); padding: 4px; border-radius: 12px; border: 1px solid var(--border);
+  }
   .nav-btn {
     background: transparent; color: var(--text-muted);
-    border: 1px solid transparent; padding: 7px 12px;
-    border-radius: 8px; font-size: 0.84rem; font-weight: 600;
-    cursor: pointer; transition: 0.15s ease;
+    border: none; padding: 7px 14px;
+    border-radius: 9px; font-size: 0.84rem; font-weight: 600;
+    cursor: pointer; transition: 0.16s ease;
   }
   .nav-btn:hover { color: var(--text); background: var(--surface-2); }
-  .nav-btn.active { color: #062116; background: var(--accent); border-color: var(--accent); }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 16px; }
+  .nav-btn.active { color: var(--accent-ink); background: var(--accent); font-weight: 700; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 18px 40px; }
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 16px;
-    margin-bottom: 16px;
+    padding: 18px;
+    margin-bottom: 18px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
   }
   .card-header {
     display: flex; flex-wrap: wrap; justify-content: space-between;
-    align-items: center; gap: 10px; margin-bottom: 12px;
+    align-items: center; gap: 12px; margin-bottom: 14px;
   }
-  .card-title { font-size: 0.96rem; font-weight: 700; color: var(--text); }
-  .card-sub { font-size: 0.78rem; color: var(--text-muted); }
+  .card-title { font-size: 1rem; font-weight: 700; color: var(--text); }
+  .card-sub { font-size: 0.79rem; color: var(--text-muted); margin-top: 2px; }
   .kpi-grid {
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 18px;
   }
-  @media (min-width: 640px) { .kpi-grid { grid-template-columns: repeat(4, 1fr); } }
+  @media (min-width: 680px) { .kpi-grid { grid-template-columns: repeat(4, 1fr); } }
   .kpi {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::after {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 2px;
+    background: linear-gradient(90deg, var(--accent), transparent);
+    opacity: 0.65;
   }
   .kpi-lbl {
-    font-size: 0.72rem; font-weight: 600; color: var(--text-muted);
+    font-size: 0.72rem; font-weight: 700; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  .kpi-val { font-size: 1.65rem; font-weight: 800; color: var(--text); margin-top: 6px; }
+  input, select, textarea {
+    background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    padding: 10px 13px; font-size: 0.88rem; border-radius: var(--radius-sm); outline: none;
+    width: 100%; transition: 0.15s ease;
+  }
+  input::placeholder, textarea::placeholder { color: #69728a; }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim);
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
+  .field-label {
+    font-size: 0.71rem; font-weight: 700; color: var(--text-muted);
     text-transform: uppercase; letter-spacing: 0.04em;
   }
-  .kpi-val { font-size: 1.5rem; font-weight: 700; color: var(--text); margin-top: 4px; }
-  input, select, textarea {
-    background: var(--bg); border: 1px solid var(--border-strong); color: var(--text);
-    padding: 10px 12px; font-size: 0.88rem; border-radius: 8px; outline: none;
-    width: 100%;
-  }
-  input::placeholder, textarea::placeholder { color: #6e8578; }
-  input:focus, select:focus, textarea:focus {
-    border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim);
-  }
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    flex: 1;
-    min-width: 0;
-  }
-  .field-label {
-    font-size: 0.71rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
-  .limits-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  @media (min-width: 720px) {
-    .limits-grid { grid-template-columns: repeat(4, 1fr); }
-  }
+  .limits-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+  @media (min-width: 720px) { .limits-grid { grid-template-columns: repeat(4, 1fr); } }
   .btn {
-    background: var(--accent); color: #062116; border: 1px solid var(--accent);
-    padding: 9px 14px; border-radius: 8px; font-size: 0.84rem; font-weight: 700;
+    background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent);
+    padding: 10px 15px; border-radius: var(--radius-sm); font-size: 0.84rem; font-weight: 700;
     cursor: pointer; white-space: nowrap; transition: 0.15s ease;
   }
-  .btn:hover { filter: brightness(1.06); }
-  .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 6px; }
-  .btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); }
-  .btn-secondary:hover { background: var(--surface-3); }
-  .btn-danger { background: var(--red-dim); color: var(--red); border: 1px solid rgba(248, 113, 113, 0.45); }
-  .btn-amber { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.4); }
-  .quick-actions {
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
-  }
+  .btn:hover { filter: brightness(1.07); transform: translateY(-1px); }
+  .btn-sm { padding: 6px 11px; font-size: 0.77rem; border-radius: 8px; }
+  .btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover { background: var(--surface-3); border-color: var(--border-strong); }
+  .btn-danger { background: var(--red-dim); color: var(--red); border: 1px solid rgba(251, 113, 133, 0.38); }
+  .btn-amber { background: var(--accent-dim); color: var(--accent); border: 1px solid var(--border-strong); }
+  .quick-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
   @media (min-width: 640px) { .quick-actions { grid-template-columns: repeat(4, 1fr); } }
-  .controls { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-  .controls-row { display: flex; gap: 8px; }
+  .controls { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+  .controls-row { display: flex; gap: 10px; }
   .controls-row select { flex: 1; }
   @media (min-width: 640px) {
     .controls { flex-direction: row; }
     .controls input { flex: 2; }
-    .controls-row { flex: 1.5; }
+    .controls-row { flex: 1.4; }
   }
   .table-scroll {
     width: 100%; overflow: auto; max-height: 62vh;
-    border: 1px solid var(--border); border-radius: 8px;
+    border: 1px solid var(--border); border-radius: 12px;
   }
-  table { width: 100%; min-width: 580px; border-collapse: collapse; font-size: 0.85rem; }
-  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  table { width: 100%; min-width: 600px; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { padding: 11px 13px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
   th {
     background: var(--surface-2); color: var(--text-muted); position: sticky; top: 0; z-index: 2;
-    font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    font-size: 0.71rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
   }
   td.sticky-col, th.sticky-col {
     position: sticky; left: 0; background: var(--surface); z-index: 1; border-right: 1px solid var(--border);
@@ -2072,164 +2077,114 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   tbody tr:hover td { background: var(--surface-2); }
   .badge {
     display: inline-block; font-size: 0.71rem; font-weight: 700;
-    padding: 2px 8px; border-radius: 999px;
+    padding: 3px 9px; border-radius: 999px;
   }
-  .badge.adm { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.35); }
-  .badge.wl { background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(52, 211, 153, 0.35); }
-  .badge.idle { background: rgba(158, 179, 166, 0.12); color: var(--text-muted); border: 1px solid var(--border); }
-  .badge.rem { background: var(--red-dim); color: var(--red); border: 1px solid rgba(248, 113, 113, 0.35); }
-  .last-top-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-  }
-  @media (min-width: 640px) {
-    .last-top-grid { grid-template-columns: repeat(5, 1fr); }
-  }
+  .badge.adm { background: var(--accent-dim); color: var(--accent); border: 1px solid var(--border-strong); }
+  .badge.wl { background: var(--ok-dim); color: var(--ok); border: 1px solid rgba(34, 197, 94, 0.35); }
+  .badge.idle { background: rgba(154, 162, 184, 0.14); color: var(--text-muted); border: 1px solid var(--border); }
+  .badge.rem { background: var(--red-dim); color: var(--red); border: 1px solid rgba(251, 113, 133, 0.35); }
+  .last-top-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  @media (min-width: 640px) { .last-top-grid { grid-template-columns: repeat(5, 1fr); } }
   .last-top-item {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 9px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 3px;
   }
-  .last-top-rank { font-size: 0.7rem; font-weight: 700; color: var(--amber); }
-  .last-top-name { font-size: 0.85rem; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .last-top-count { font-size: 0.75rem; color: var(--accent); font-weight: 600; }
-  .review-list {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
+  .last-top-rank { font-size: 0.7rem; font-weight: 800; color: var(--accent); }
+  .last-top-name { font-size: 0.87rem; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .last-top-count { font-size: 0.76rem; color: var(--sky); font-weight: 600; }
+  .review-list { display: flex; flex-direction: column; gap: 10px; }
   .review-card {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 12px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px;
   }
-  .review-summary {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .review-user {
-    font-size: 0.94rem;
-    font-weight: 700;
-    color: var(--text);
-  }
-  .review-stats {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.76rem;
-    color: var(--text-muted);
-  }
+  .review-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .review-user { font-size: 0.95rem; font-weight: 700; color: var(--text); }
+  .review-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.76rem; }
   .review-sample {
-    font-size: 0.83rem;
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 10px;
-    word-break: break-word;
+    font-size: 0.83rem; color: var(--text); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; word-break: break-word;
   }
-  .mod-btns {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
+  .mod-btns { display: flex; flex-wrap: wrap; gap: 6px; }
   .status-pill {
     display: inline-flex; align-items: center; gap: 6px;
-    font-size: 0.76rem; font-weight: 600; padding: 4px 10px;
+    font-size: 0.76rem; font-weight: 600; padding: 5px 11px;
     border-radius: 999px; background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border);
   }
-  .status-pill.online { background: var(--accent-dim); color: var(--accent); border-color: rgba(52, 211, 153, 0.4); }
+  .status-pill.online { background: var(--ok-dim); color: var(--ok); border-color: rgba(34, 197, 94, 0.4); }
   .banner {
-    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-    padding: 10px 12px; margin-bottom: 12px; font-size: 0.84rem; color: var(--amber); font-weight: 600;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 14px; margin-bottom: 12px; font-size: 0.84rem; color: var(--accent); font-weight: 600;
   }
-  .banner.active { color: var(--accent); border-color: rgba(52, 211, 153, 0.45); background: var(--accent-dim); }
-  .grid-2 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  .banner.active { color: var(--ok); border-color: rgba(34, 197, 94, 0.4); background: var(--ok-dim); }
+  .grid-2 { display: grid; grid-template-columns: 1fr; gap: 18px; }
   @media (min-width: 780px) { .grid-2 { grid-template-columns: 1fr 1fr; } }
-  .quest-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .quest-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
   @media (min-width: 720px) { .quest-grid { grid-template-columns: 2fr 1.6fr 0.8fr 1fr auto auto; } }
-  .form-row { display: flex; flex-direction: column; gap: 8px; }
+  .form-row { display: flex; flex-direction: column; gap: 10px; }
   @media (min-width: 640px) { .form-row { flex-direction: row; align-items: flex-end; } .form-row input, .form-row select { flex: 1; } }
-  .chip-group-lbl { font-size: 0.74rem; font-weight: 700; color: var(--text-muted); margin: 10px 0 6px; text-transform: uppercase; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip-group-lbl { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
   .chip {
-    display: inline-flex; align-items: center; gap: 8px; background: var(--bg);
-    border: 1px solid var(--border-strong); color: var(--text); padding: 5px 10px;
-    border-radius: 8px; font-size: 0.82rem; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 8px; background: var(--surface-2);
+    border: 1px solid var(--border); color: var(--text); padding: 6px 11px;
+    border-radius: 999px; font-size: 0.82rem; font-weight: 600;
   }
-  .chip .del { color: var(--red); font-weight: 700; cursor: pointer; padding: 0 2px; }
+  .chip .del { color: var(--red); font-weight: 800; cursor: pointer; padding: 0 2px; }
   .cmd-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
   @media (min-width: 640px) { .cmd-grid { grid-template-columns: repeat(2, 1fr); } }
-  .cmd-item { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .cmd-item { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 13px; }
   .cmd-syntax { color: var(--accent); font-weight: 700; font-size: 0.88rem; margin-bottom: 4px; }
   .cmd-desc { color: var(--text-muted); font-size: 0.82rem; }
-  .auth-box { max-width: 420px; margin: 12px auto; text-align: center; padding: 20px 16px; }
-  .auth-box p { color: var(--text-muted); margin: 6px 0 14px; font-size: 0.86rem; }
+  .auth-box { max-width: 440px; margin: 18px auto; text-align: center; padding: 24px 20px; }
+  .auth-box p { color: var(--text-muted); margin: 8px 0 16px; font-size: 0.87rem; }
   .auth-row { display: flex; gap: 8px; }
   .auth-row input { flex: 1; min-width: 0; }
   .hidden { display: none !important; }
   #toast {
-    position: fixed; bottom: 16px; left: 16px; right: 16px; max-width: 460px; margin: 0 auto;
+    position: fixed; bottom: 18px; left: 18px; right: 18px; max-width: 460px; margin: 0 auto;
     background: var(--surface-2); border: 1px solid var(--accent); color: var(--text);
-    padding: 11px 14px; border-radius: 8px; font-size: 0.85rem; font-weight: 600;
-    display: none; z-index: 1000; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    padding: 12px 16px; border-radius: 12px; font-size: 0.85rem; font-weight: 600;
+    display: none; z-index: 1000; text-align: center; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
   }
   .term-shell {
-    background: #050a07; border: 1px solid #1e3d2b; border-radius: 12px;
-    overflow: hidden; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 0 40px rgba(34, 255, 119, 0.03);
-    margin-bottom: 16px;
+    background: #101218; border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35); margin-bottom: 18px;
   }
   .term-topbar {
-    background: #0b140f; border-bottom: 1px solid #193324; padding: 9px 14px;
+    background: var(--surface-2); border-bottom: 1px solid var(--border); padding: 10px 15px;
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   }
   .term-dots { display: flex; align-items: center; gap: 6px; }
   .term-dot { width: 10px; height: 10px; border-radius: 50%; }
-  .term-dot.r { background: #ff5f56; }
-  .term-dot.y { background: #ffbd2e; }
-  .term-dot.g { background: #27c93f; box-shadow: 0 0 6px #27c93f; }
-  .term-path { margin-left: 8px; font-family: ui-monospace, monospace; font-size: 0.78rem; color: #5eead4; letter-spacing: 0.02em; }
+  .term-dot.r { background: #fb7185; }
+  .term-dot.y { background: #fbbf24; }
+  .term-dot.g { background: #38bdf8; }
+  .term-path { margin-left: 8px; font-family: ui-monospace, monospace; font-size: 0.78rem; color: var(--text-muted); }
   .term-controls {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    padding: 8px 12px; background: #08100c; border-bottom: 1px solid #14281d;
+    padding: 9px 13px; background: var(--surface); border-bottom: 1px solid var(--border);
   }
   .term-filter-btn {
-    background: transparent; border: 1px solid #1f3b2c; color: #7ea38e;
-    padding: 3px 8px; border-radius: 5px; font-size: 0.7rem; font-family: ui-monospace, monospace; font-weight: 700; cursor: pointer;
+    background: transparent; border: 1px solid var(--border); color: var(--text-muted);
+    padding: 4px 9px; border-radius: 6px; font-size: 0.72rem; font-family: ui-monospace, monospace; font-weight: 700; cursor: pointer;
   }
-  .term-filter-btn.active { background: rgba(52, 211, 153, 0.16); border-color: #34d399; color: #6ee7b7; }
-  .term-search { background: #040806; border: 1px solid #1c3627; color: #a7f3d0; padding: 4px 8px; font-size: 0.76rem; border-radius: 5px; width: 150px; font-family: ui-monospace, monospace; }
+  .term-filter-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+  .term-search { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 4px 9px; font-size: 0.77rem; border-radius: 6px; width: 160px; font-family: ui-monospace, monospace; }
   .term-body {
-    position: relative; height: 360px; overflow-y: auto; padding: 12px 14px;
-    font-family: ui-monospace, monospace; font-size: 0.79rem; line-height: 1.55;
-    background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px, rgba(0,20,10,0.18) 3px, rgba(0,20,10,0.18) 4px), #050a07;
+    height: 340px; overflow-y: auto; padding: 12px 15px;
+    font-family: ui-monospace, monospace; font-size: 0.79rem; line-height: 1.55; background: #0d0f14;
   }
   .log-line { display: flex; gap: 8px; word-break: break-word; padding: 1px 0; }
-  .log-ts { color: #4d735e; flex-shrink: 0; }
-  .log-lvl { flex-shrink: 0; font-weight: 700; min-width: 44px; }
-  .log-lvl.INFO { color: #34d399; }
-  .log-lvl.ACT  { color: #38bdf8; }
+  .log-ts { color: #64748b; flex-shrink: 0; }
+  .log-lvl { flex-shrink: 0; font-weight: 700; min-width: 46px; }
+  .log-lvl.INFO { color: var(--sky); }
+  .log-lvl.ACT  { color: var(--accent); }
   .log-lvl.WARN { color: #fbbf24; }
-  .log-lvl.ERR  { color: #ff4d6d; text-shadow: 0 0 6px rgba(255, 77, 109, 0.45); }
-  .log-msg { color: #d1fae5; }
-  .log-msg.ERR { color: #ffb3c1; }
-  .log-msg.WARN { color: #fde68a; }
-  .log-msg.ACT { color: #bae6fd; }
-  .term-cursor { display: inline-block; width: 7px; height: 13px; background: #34d399; margin-left: 4px; vertical-align: middle; animation: termBlink 1s step-end infinite; }
-  @keyframes termBlink { 50% { opacity: 0; } }
+  .log-lvl.ERR  { color: var(--red); }
+  .log-msg { color: #e2e8f0; }
+  .log-msg.ERR { color: #fecdd3; }
+  .log-msg.WARN { color: #fef08a; }
+  .log-msg.ACT { color: #fde68a; }
 </style>
 </head>
 <body>
@@ -2237,15 +2192,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <nav class="navbar">
   <div class="nav-inner">
     <div class="brand">
-      <div class="brand-dot"></div>
+      <div class="brand-badge">ATX</div>
       <div>
-        <div class="brand-title">ATXBOT</div>
-        <div class="brand-sub">ATX Family Plato Group Chat Bot &amp; Roster</div>
+        <div class="brand-title">ATXBOT Arena</div>
+        <div class="brand-sub">ATX Family Plato Hub &amp; Roster</div>
       </div>
     </div>
     <div class="nav-links">
       <button class="nav-btn active" id="navLeaderboard" onclick="switchTab('leaderboard')">Leaderboard</button>
-      <button class="nav-btn" id="navAbout" onclick="switchTab('about')">About &amp; Commands</button>
+      <button class="nav-btn" id="navAbout" onclick="switchTab('about')">Commands</button>
       <button class="nav-btn" id="navAdmin" onclick="switchTab('admin')">Admin Login</button>
     </div>
   </div>
@@ -2254,8 +2209,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <div class="wrap">
   <div class="kpi-grid">
     <div class="kpi"><div class="kpi-lbl">In GC</div><div class="kpi-val" id="kInGc">--</div></div>
-    <div class="kpi"><div class="kpi-lbl">Active (7D)</div><div class="kpi-val" id="kActive">--</div></div>
-    <div class="kpi"><div class="kpi-lbl">0-Msg Lurkers</div><div class="kpi-val" id="kZero">--</div></div>
+    <div class="kpi"><div class="kpi-lbl">Active (7D)</div><div class="kpi-val" id="kActive" style="color:var(--ok);">--</div></div>
+    <div class="kpi"><div class="kpi-lbl">0-Msg Lurkers</div><div class="kpi-val" id="kZero" style="color:var(--accent);">--</div></div>
     <div class="kpi"><div class="kpi-lbl">Removed/Left</div><div class="kpi-val" id="kRemoved" style="color:var(--red);">--</div></div>
   </div>
 
@@ -2321,22 +2276,22 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <div class="card">
       <div class="card-title" style="margin-bottom:6px;">About ATXBOT</div>
       <p style="color:var(--text-muted); font-size:0.88rem; margin-bottom:14px;">
-        ATXBOT is the custom group chat assistant for the ATX Family Plato community (atx-family.onrender.com — XPL, Tournaments, EP Auction, Quiz Arena &amp; Audio Lounge). It tracks weekly message activity, automates daily Plato quests, supports report tracking IDs, and brings AI banter, roasts, and ship scores directly into chat.
+        ATXBOT powers the ATX Family Plato GC (atx-family.onrender.com — XPL, Tournaments, EP Auction, Quiz Arena &amp; Audio Lounge). It tracks weekly activity, automates daily quests, files and tracks reports, and handles AI banter, roasts, and ship scores.
       </p>
       <div class="card-title" style="margin-bottom:10px;">Public Commands</div>
       <div class="cmd-grid">
-        <div class="cmd-item"><div class="cmd-syntax mono">!quest</div><div class="cmd-desc">Creates today's daily quest game in the GC and auto-resigns when started. Daily limit &amp; cooldown apply (resets 5:30 AM IST).</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!rateprofile / !rate</div><div class="cmd-desc">Opens your profile &amp; theme in Plato and gives an honest visual theme rating (2 uses per 6h).</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!lasttop / !lastweek</div><div class="cmd-desc">Shows the saved Top 10 weekly yappers from the most recent Tuesday 5:00 PM IST reset.</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!report @user reason:&lt;issue&gt;</div><div class="cmd-desc">Files a report against a member and returns a unique Report ID (e.g. RPT-1001). Max 3/day per user (resets 5:30 AM IST).</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!checkreport &lt;report_id&gt;</div><div class="cmd-desc">Checks the live status and admin action note for a filed report (e.g. !checkreport RPT-1001).</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!top / !stats [@user]</div><div class="cmd-desc">Shows the Top 10 weekly yappers or checks weekly and all-time message counts for a member.</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!ai &lt;prompt&gt;</div><div class="cmd-desc">Chat with ATXBOT directly. You can also tag @ATXBOT anywhere in chat.</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!quest</div><div class="cmd-desc">Creates today's daily quest game in the GC and auto-resigns when started (resets 5:30 AM IST).</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!rateprofile / !rate</div><div class="cmd-desc">Opens your profile &amp; theme in Plato and gives a visual theme rating (2 uses per 6h).</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!lasttop / !lastweek</div><div class="cmd-desc">Shows the saved Top 10 weekly senders from the latest Tuesday 5:00 PM IST reset.</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!report @user reason:&lt;issue&gt;</div><div class="cmd-desc">Files a report and returns a tracking ID (e.g. RPT-1001). Max 3/day (resets 5:30 AM IST).</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!checkreport &lt;report_id&gt;</div><div class="cmd-desc">Checks the live status and admin note for a filed report.</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!top / !stats [@user]</div><div class="cmd-desc">Shows Top 10 weekly senders or weekly/all-time counts for one member.</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!ai &lt;prompt&gt;</div><div class="cmd-desc">Chat with ATXBOT directly, or tag @ATXBOT anywhere in chat.</div></div>
         <div class="cmd-item"><div class="cmd-syntax mono">!limit [@user]</div><div class="cmd-desc">Checks remaining daily AI commands (resets daily at 1:30 PM IST).</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!roast [@user]</div><div class="cmd-desc">Drops a playful, lighthearted roast using the recent group chat vibe.</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!roast [@user]</div><div class="cmd-desc">Drops a lighthearted roast based on the recent GC vibe.</div></div>
         <div class="cmd-item"><div class="cmd-syntax mono">!ship @user1 @user2</div><div class="cmd-desc">Calculates compatibility percentage and vibe between two members.</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!rizzcheck [line]</div><div class="cmd-desc">Rates a pickup line (or the last message sent in chat) on a 1–10 scale.</div></div>
-        <div class="cmd-item"><div class="cmd-syntax mono">!help</div><div class="cmd-desc">Prints the compact command list right inside the group chat.</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!rizzcheck [line]</div><div class="cmd-desc">Rates a pickup line or the last chat message on a 1–10 scale.</div></div>
+        <div class="cmd-item"><div class="cmd-syntax mono">!help</div><div class="cmd-desc">Prints the compact command list inside the GC.</div></div>
       </div>
     </div>
   </section>
@@ -2389,12 +2344,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="term-topbar">
           <div class="term-dots">
             <span class="term-dot r"></span><span class="term-dot y"></span><span class="term-dot g"></span>
-            <span class="term-path">root@atx-termux:~/bot# tail -f client.log<span class="term-cursor"></span></span>
+            <span class="term-path">atx-bridge • tail -f client.log</span>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
-            <span id="logCountPill" style="font-size:0.72rem; color:#5eead4;" class="mono">0 lines</span>
+            <span id="logCountPill" style="font-size:0.72rem; color:var(--accent);" class="mono">0 lines</span>
             <button class="term-filter-btn" onclick="copyLogs()">COPY</button>
-            <button class="term-filter-btn" style="color:#f87171; border-color:rgba(248,113,113,0.4);" onclick="clearLogs()">CLEAR</button>
+            <button class="term-filter-btn" style="color:var(--red); border-color:rgba(251,113,133,0.4);" onclick="clearLogs()">CLEAR</button>
           </div>
         </div>
         <div class="term-controls">
@@ -2403,11 +2358,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <button class="term-filter-btn" id="lfWARN" onclick="setLogFilter('WARN')">WARN</button>
           <button class="term-filter-btn" id="lfERR" onclick="setLogFilter('ERR')">ERR</button>
           <input type="text" class="term-search" id="logSearch" placeholder="grep keyword..." oninput="renderLogs()">
-          <label style="margin-left:auto; display:flex; align-items:center; gap:5px; font-size:0.72rem; color:#7ea38e;" class="mono">
+          <label style="margin-left:auto; display:flex; align-items:center; gap:5px; font-size:0.72rem; color:var(--text-muted);" class="mono">
             <input type="checkbox" id="logAutoScroll" checked style="width:auto;"> auto-scroll
           </label>
         </div>
-        <div class="term-body" id="termBody"><div style="color:#4d735e;">[awaiting stream from Termux bridge...]</div></div>
+        <div class="term-body" id="termBody"><div style="color:#64748b;">[awaiting stream from phone bridge...]</div></div>
       </div>
 
       <div class="grid-2">
@@ -2514,7 +2469,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </section>
 </div>
 
-<div id="reportModal" class="hidden" onclick="if(event.target===this) closeReportModal()" style="position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:999; display:flex; align-items:center; justify-content:center; padding:16px;">
+<div id="reportModal" class="hidden" onclick="if(event.target===this) closeReportModal()" style="position:fixed; inset:0; background:rgba(0,0,0,0.75); backdrop-filter:blur(6px); z-index:999; display:flex; align-items:center; justify-content:center; padding:16px;">
   <div class="card" style="width:100%; max-width:520px; margin:0; border-color:var(--border-strong);">
     <div class="card-header"><div><div class="card-title mono" id="rmId">RPT-0000</div><div class="card-sub" id="rmTime">Filed --</div></div><button class="btn btn-secondary btn-sm" onclick="closeReportModal()">Close</button></div>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
@@ -2657,7 +2612,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const q = (document.getElementById('logSearch').value || '').toLowerCase().trim();
     const filtered = termLogs.filter(l => (logFilter === 'ALL' || l.level === logFilter) && (!q || l.msg.toLowerCase().includes(q)));
     document.getElementById('logCountPill').textContent = `${filtered.length} lines`;
-    if (!filtered.length) { body.innerHTML = '<div style="color:#4d735e;">[no matching console output]</div>'; return; }
+    if (!filtered.length) { body.innerHTML = '<div style="color:#64748b;">[no matching console output]</div>'; return; }
     body.innerHTML = filtered.map(l => `<div class="log-line"><span class="log-ts">${escHtml(l.ts)}</span><span class="log-lvl ${l.level}">[${l.level}]</span><span class="log-msg ${l.level}">${escHtml(l.msg)}</span></div>`).join('');
     if (document.getElementById('logAutoScroll').checked) body.scrollTop = body.scrollHeight;
   }
@@ -2824,7 +2779,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     const filter = document.getElementById('filterSelect').value;
     const isAdmin = Boolean(stateData.is_admin);
     const aiLim = stateData.daily_ai_limit || 40;
-    const qLim = stateData.daily_quest_user_limit || 4;
+    const qLim = stateData.daily_quest_user_limit || 3;
     const filtered = (stateData.members || []).filter(m => {
       const low = m.username.toLowerCase();
       if (q && !low.includes(q)) return false;
@@ -2862,7 +2817,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   async function resetWeeklyNow() { if (!confirm('Reset ALL weekly message counters to 0 right now?')) return; try { const res = await fetch('/api/admin/reset_weekly', { method: 'POST', headers: getHeaders() }); const data = await res.json(); if (!res.ok) return toast(data.detail || 'Access denied'); toast(data.message || 'Weekly counters reset'); loadData(); } catch (e) { toast('Reset failed'); } }
   async function saveSettings() {
     const daily_ai_limit = parseInt(document.getElementById('setAiLim').value || '40', 10);
-    const daily_quest_user_limit = parseInt(document.getElementById('setQuestLim').value || '4', 10);
+    const daily_quest_user_limit = parseInt(document.getElementById('setQuestLim').value || '3', 10);
     const quest_global_cooldown_sec = parseFloat(document.getElementById('setQuestCd').value || '90');
     const daily_report_user_limit = parseInt(document.getElementById('setReportLim').value || '3', 10);
     const maintenance_mode = document.getElementById('setMaint').value === 'true';
