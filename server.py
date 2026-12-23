@@ -1213,7 +1213,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 # MOBILE-FIRST DARK TELEMETRY STUDIO (SIDEBAR + SVG CHARTS + 24H + STAFF GATE)
 # ==============================================================================
 
-DASHBOARD_HTML = r"""<!DOCTYPE html>
+DASHBOARD_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
