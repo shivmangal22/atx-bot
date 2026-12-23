@@ -63,9 +63,9 @@ ERROR_FALLBACKS = [
 ]
 
 QUEST_REFRESH_REPLIES = [
-    "🗓️ Fresh 5:30 AM IST board—mods are still pinning today's quest.",
-    "🧩 Quest slot is currently blank; check back once staff loads it.",
-    "⛅ Morning reset just hit. Today's quest is still being drafted.",
+    "🔄 Daily quest just refreshed at 5:30 AM IST! Admins are updating today's quest—check back soon!",
+    "⏳ Hold tight! Today's quest board is currently refreshing—come back in a bit once admins set it!",
+    "🌅 New day, new Plato quest! We're still updating today's quest data—check back soon!",
 ]
 
 QUEST_NOT_IN_GC_REPLIES = [
@@ -980,7 +980,7 @@ def parse_single_username(arg: str) -> str | None:
 
 def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
     usage = "!setqt <game> <1-5> [min_players] [nogc]"
-    desc = "Staff command to set or clear daily quests."
+    desc = "Staff command to set or clear daily quest."
     if not arg or not arg.strip():
         return None, syntax_reply(usage, desc)
     raw = arg.strip()
@@ -1061,7 +1061,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return f"📌 Quest saved: {saved['game'].title()} ({saved['num_games']}x • {saved['min_players']}P • {'GC OK' if saved['in_gc'] else 'Outside GC'})", None
     if cmd in ("hiq", "helpquest"):
         if arg:
-            return syntax_reply(f"!{cmd}", "Spawns today's daily quest lobby and resigns turn 1."), None
+            return syntax_reply(f"!{cmd}", "Create today's daily quest games and resigns(play only if not forfeit within 20sec)."), None
         q = cfg.get("daily_quest")
         if not q or not q.get("game"):
             return random.choice(QUEST_REFRESH_REPLIES), None
@@ -1075,7 +1075,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n\nhop in & hold turn 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n\nJoin within 20s and don't play in TURN 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1085,23 +1085,23 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return f"📊 {target}: {used}/{ai_limit} AI credits used\n\n({max(0, ai_limit - used)} left, resets 1:30PM IST){bench}", None
     if cmd == "toplw":
         if arg:
-            return syntax_reply("!toplw", "Shows the archived Top 10 senders from last Tuesday's reset."), None
+            return syntax_reply("!toplw", "Shows the Top 10 yappers from last week."), None
         return format_last_week_top10_message(cfg.get("last_week_top10"), announce=False), None
     if cmd in ("leaderboard", "lbs"):
         if arg:
-            return syntax_reply(f"!{cmd}", "Shows the current week's Top 10 leaderboard (no arguments)."), None
+            return syntax_reply(f"!{cmd}", "Shows the current week's Top 10 leaderboard."), None
         if members_col is None:
             return "Lemme take a nap 😴", None
         flush_activity_buffer(force=True)
         top_docs = list(members_col.find({"in_gc": {"$ne": False}}).sort("weekly_msgs", -1).limit(10))
-        return ("No weekly chatter recorded yet.", None) if not top_docs else ("📈 Weekly count: " + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
+        return ("No weekly yapper recorded yet.", None) if not top_docs else ("📈 Weekly Leaderboard\n\n" + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
     if cmd == "stats":
         if members_col is None:
             return "Lemme take a nap 😴", None
         flush_activity_buffer(force=True)
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
-            return syntax_reply("!stats [@username]", "Shows weekly and all-time message stats for one user."), None
+            return syntax_reply("!stats [@username]", "Shows weekly and all-time message counts for target user."), None
         doc = members_col.find_one({"_id": target.lower()})
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
@@ -1115,7 +1115,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         target = parse_single_username(arg) if arg else None
         if not target:
             return syntax_reply("!kick @username", "Staff command to remove a member from the GC."), None
-        return f"🚪 Kicking {target}...\n\nThe action may take a few mins, be patient!", {"type": "kick", "targets": [target]}
+        return f"🚪 Kicking {target}...\n\nThe action may take a few mins, please wait!", {"type": "kick", "targets": [target]}
     if cmd == "report":
         if reports_col is None:
             return "Security sleeping 😴", None
@@ -1125,7 +1125,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if target.lower() == sender.lower():
             return "🪞 Filing on yourself won't move the needle.", None
         if target.lower() in ("atxbot", "xai"):
-            return "🤖 Bot-reporting rejected; I keep my own receipts.", None
+            return "🤖 Self-reporting rejected; I keep my own receipts.", None
         ok, used, rlim = check_and_consume_report_limit(sender)
         if not ok:
             return f"🛑 Daily report quota full ({rlim}/{rlim}). Resets 5:30 AM IST.", None
@@ -1152,9 +1152,9 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd in ("help", "h"):
-        return "Commands: !ai, !stats, !hiq, !theme, !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !leaderboard,\n\nStaff: !review, !setqt, !sync, !kick", None
+        return "Commands: !ai, !stats, !hiq (!helpquest), !theme, !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !leaderboard,\n\nStaff: !review, !setqt, !sync, !kick", None
     if cmd in ("ai", "xai"):
-        return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else syntax_reply(f"!{cmd} <question>", "Asks ATXBOT a direct AI question (resets 1:30PM IST)."), None
+        return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else syntax_reply(f"!{cmd} <question>", "Asks ATXBot a direct AI question (AI credit limit resets 1:30PM IST)."), None
     if cmd == "roast":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1171,7 +1171,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd == "rizz":
         line = f"Line: '{arg}'" if arg else get_last_chat_message(exclude_sender=sender)
         if not line:
-            return syntax_reply("!rizz [pick-up line]", "Grades your opener or the last chat message out of 10."), None
+            return syntax_reply("!rizz [pick-up line]", "Judges your pick-up line or the last chat message out of 10."), None
         return judge_prompt(sender, f"Grade this opener: {line}. Start with '📈 6-10/10 —' or '📉 1-5/10 —'."), None
     return None, None
 
