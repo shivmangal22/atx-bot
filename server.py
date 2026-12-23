@@ -507,10 +507,10 @@ def normalize_report_id(raw: str) -> str:
 
 def parse_report_args(arg: str) -> tuple[str | None, str | None, str | None]:
     if not arg or not arg.strip():
-        return None, None, "🚨 Syntax\n\n!report @username reason:<details>"
+        return None, None, "🚨 Syntax: !report @username reason:<details>"
     m = re.match(r"^@?([a-zA-Z0-9_.\-]+)\s+(?:(?:reason|issue)\s*:\s*)?(.+)$", arg.strip(), flags=re.IGNORECASE | re.DOTALL)
     if not m:
-        return None, None, "🚨 Syntax\n\n!report @username reason:<details>"
+        return None, None, "🚨 Syntax: !report @username reason:<details>"
     target, reason = m.group(1).strip(), m.group(2).strip()
     if len(reason) < 6:
         return None, None, "🚨 Give at least 6 characters so staff knows what happened."
@@ -795,17 +795,37 @@ def check_hourly_gotd_trigger() -> tuple[str | None, dict | None]:
     return f"🛎️ {now.strftime('%I:00 %p IST').lstrip('0')} rotation:\n{format_game_summary(action)}", action
 
 
-def get_config() -> dict:
+CONFIG_CACHE_TTL_SEC = 20.0
+_config_cache_lock = threading.Lock()
+_config_cache: tuple[float, dict] | None = None
+
+
+def invalidate_config_cache():
+    global _config_cache
+    with _config_cache_lock:
+        _config_cache = None
+
+
+def get_config(force_refresh: bool = False) -> dict:
+    global _config_cache
     fallback = {
         "admins": DEFAULT_ADMINS, "whitelist": DEFAULT_ADMINS, "daily_quest": None, "last_week_top10": None,
         "daily_ai_limit": DEFAULT_DAILY_AI_LIMIT, "daily_quest_user_limit": DEFAULT_DAILY_QUEST_USER_LIMIT,
         "quest_global_cooldown_sec": DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC, "daily_report_user_limit": DEFAULT_DAILY_REPORT_USER_LIMIT,
         "maintenance_mode": False,
     }
+    now = time.time()
+    if not force_refresh:
+        with _config_cache_lock:
+            if _config_cache and (now - _config_cache[0]) < CONFIG_CACHE_TTL_SEC:
+                return _config_cache[1]
     if config_col is None:
         return fallback
     ensure_db_initialized_and_check_reset(allow_announce=True)
-    return config_col.find_one({"_id": "bot_config"}) or fallback
+    doc = config_col.find_one({"_id": "bot_config"}) or fallback
+    with _config_cache_lock:
+        _config_cache = (now, doc)
+    return doc
 
 
 def is_admin(username: str) -> bool:
@@ -942,7 +962,6 @@ def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
         except Exception as e:
             if any(x in str(e).lower() for x in ("503", "unavailable", "high demand")):
                 saw_high_demand = True
-            time.sleep(0.2)
     return random.choice(HIGH_DEMAND_FALLBACKS if saw_high_demand else ERROR_FALLBACKS)
 
 
@@ -995,13 +1014,13 @@ def parse_cgame_args(arg: str, cmd_label: str = "!cgame") -> tuple[dict | None, 
 
 def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
     if not arg or not arg.strip():
-        return None, "🚨 Syntax\n\n!setquest <game> <1-5> [min_players] [nogc]"
+        return None, "🚨 Syntax: !setquest <game> <1-5> [min_players] [nogc]"
     raw = arg.strip()
     in_gc = not bool(re.search(r"\b(nogc|no-gc|public|dm|ranked|outside)\b", raw, flags=re.IGNORECASE))
     raw = re.sub(r"\b(nogc|no-gc|public|dm|ranked|outside)\b", "", raw, flags=re.IGNORECASE).strip()
     m = re.match(r"^([a-zA-Z0-9\-\s]+?)\s+(\d+)(?:\s+(\d+))?$", raw)
     if not m:
-        return None, "🚨 Syntax\n\n!setquest <game> <1-5> [min_players] [nogc]"
+        return None, "🚨 Syntax: !setquest <game> <1-5> [min_players] [nogc]"
     game_name, num_games = m.group(1).strip(), int(m.group(2))
     explicit_players = int(m.group(3)) if m.group(3) else None
     if not (1 <= num_games <= 5):
@@ -1018,9 +1037,11 @@ def save_daily_quest(quest_doc: dict | None, set_by: str = "Admin") -> dict | No
     qb = get_latest_530am_ist()
     if quest_doc is None:
         config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_quest": None, "last_quest_reset_ts": qb}}, upsert=True)
+        invalidate_config_cache()
         return None
     full = {"game": quest_doc["game"].strip(), "num_games": int(quest_doc.get("num_games", 2)), "min_players": infer_min_players(quest_doc["game"], quest_doc.get("min_players")), "in_gc": bool(quest_doc.get("in_gc", True)), "set_by": set_by, "set_at": time.time()}
     config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_quest": full, "last_quest_reset_ts": qb}}, upsert=True)
+    invalidate_config_cache()
     return full
 
 
@@ -1043,7 +1064,8 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             mins = max(1, (rem + 59) // 60)
             hrs, rm = divmod(mins, 60)
-            return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{f'{hrs}h {rm}m' if hrs else f'{rm}m'} left).", None
+            eta = f"{hrs}h {rm}m" if hrs else f"{rm}m"
+            return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{eta} left).", None
         return f"🪞 Scanning @{sender}'s profile [{used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h]", {"type": "rate_profile", "target": sender}
     if cmd == "auth":
         if not arg or config_col is None or not ADMIN_SECRET:
@@ -1054,6 +1076,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         target = sub[1].lstrip("@") if len(sub) == 2 else sender
         if not is_admin(target):
             config_col.update_one({"_id": "bot_config"}, {"$addToSet": {"admins": target, "whitelist": target}}, upsert=True)
+            invalidate_config_cache()
         return f"🪪 {target} enrolled in staff roster.", None
     if maintenance and not is_admin(sender):
         return "🧰 Maintenance mode active—public commands paused.", None
@@ -1070,7 +1093,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return f"📌 Quest saved: {saved['game'].title()} ({saved['num_games']}x • {saved['min_players']}P • {'GC OK' if saved['in_gc'] else 'Outside GC'})", None
     if cmd == "quest":
         if arg:
-            return "🚨 Syntax\n\n!quest", None
+            return "🚨 Syntax: !quest", None
         q = cfg.get("daily_quest")
         if not q or not q.get("game"):
             return random.choice(QUEST_REFRESH_REPLIES), None
@@ -1088,11 +1111,12 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
-            return "🚨 Syntax\n\n!limit [@username]", None
+            return "🚨 Syntax: !limit [@username]", None
         used, cd = get_user_ai_usage(target), get_ai_cooldown_remaining(target)
-        return f"📊 {target}: {used}/{ai_limit} AI credits used\n\n({max(0, ai_limit - used)} left, resets 1:30PM IST){f' • bench ~{max(1, cd // 60)}m' if cd > 0 else ''}", None
+        bench = f" • bench ~{max(1, cd // 60)}m" if cd > 0 else ""
+        return f"📊 {target}: {used}/{ai_limit} AI credits used\n\n({max(0, ai_limit - used)} left, resets 1:30PM IST){bench}", None
     if cmd in ("lasttop", "lastweek"):
-        return ("🚨 Syntax\n\n!" + cmd, None) if arg else (format_last_week_top10_message(cfg.get("last_week_top10"), announce=False), None)
+        return ("🚨 Syntax: !" + cmd, None) if arg else (format_last_week_top10_message(cfg.get("last_week_top10"), announce=False), None)
     if cmd in ("stats", "top"):
         if members_col is None:
             return "Lemme take a nap 😴", None
@@ -1100,9 +1124,12 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if arg:
             target = parse_single_username(arg)
             if not target:
-                return f"🚨 Syntax\n\n!{cmd} [@username]", None
+                return f"🚨 Syntax: !{cmd} [@username]", None
             doc = members_col.find_one({"_id": target.lower()})
-            return (f"No pulse data for {target}.", None) if not doc else (f"{doc['username']}{' [exited]' if doc.get('in_gc') is False else ''}'s stats 📈\nWeek: {doc.get('weekly_msgs', 0)} msgs\n📝 All time: {doc.get('total_msgs', 0)}", None)
+            if not doc:
+                return f"No pulse data for {target}.", None
+            exited = " [exited]" if doc.get("in_gc") is False else ""
+            return f"{doc['username']}{exited}'s stats 📈\nWeek: {doc.get('weekly_msgs', 0)} msgs\n📝 All time: {doc.get('total_msgs', 0)}", None
         top_docs = list(members_col.find({"in_gc": {"$ne": False}}).sort("weekly_msgs", -1).limit(10))
         return ("No weekly chatter recorded yet.", None) if not top_docs else ("📈 Weekly count: " + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
     if cmd == "admins":
@@ -1116,10 +1143,11 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return f"🔰 Shielded: {', '.join(cfg.get('whitelist', []))}", None
         target = parse_single_username(arg)
         if not target:
-            return "🚨 Syntax\n\n!whitelist [@username]", None
+            return "🚨 Syntax: !whitelist [@username]", None
         existing = next((u for u in cfg.get("whitelist", []) if u.lower() == target.lower()), None)
         config_col.update_one({"_id": "bot_config"}, {"$pull": {"whitelist": existing}} if existing else {"$addToSet": {"whitelist": target}})
-        return f"{'Unshielded ' + existing if existing else '🔰 Shielded ' + target}.", None
+        invalidate_config_cache()
+        return (f"Unshielded {existing}." if existing else f"🔰 Shielded {target}."), None
     if cmd == "inactive":
         if not is_admin(sender):
             return "Staff only.", None
@@ -1130,7 +1158,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not is_admin(sender):
             return "Staff only.", None
         target = parse_single_username(arg) if arg else None
-        return ("🚨 Syntax\n\n!kick @username", None) if not target else (f"🚪 Kicking {target}...\n\nThe action may take a few mins, be patient!", {"type": "kick", "targets": [target]})
+        return ("🚨 Syntax: !kick @username", None) if not target else (f"🚪 Kicking {target}...\n\nThe action may take a few mins, be patient!", {"type": "kick", "targets": [target]})
     if cmd == "accfrs":
         return ("Staff only.", None) if not is_admin(sender) else ("🤝 Approving friend requests...", {"type": "accept_friend_requests"})
     if cmd == "invite":
@@ -1148,12 +1176,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "Staff only.", None
         if arg.lower() in ("off", "clear", "none", "disable"):
             config_col.update_one({"_id": "bot_config"}, {"$set": {"gotd": None}}, upsert=True)
+            invalidate_config_cache()
             return "⏹️ Hourly game stopped.", None
         parsed, err = parse_cgame_args(arg, "!gotd")
         if err:
             return err, None
         doc = {"game": parsed["game"], "players": parsed["players"], "mode": "Live", "options": parsed["options"], "set_by": sender}
         config_col.update_one({"_id": "bot_config"}, {"$set": {"gotd": doc}}, upsert=True)
+        invalidate_config_cache()
         return f"🛎️ Hourly game set to {format_game_summary(doc)}.", None
     if cmd == "report":
         if reports_col is None:
@@ -1175,13 +1205,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if reports_col is None:
             return "Blame owner and try again.", None
         if not arg:
-            return "🚨 Syntax\n\n!checkreport RPT-1001", None
+            return "🚨 Syntax: !checkreport RPT-1001", None
         doc = reports_col.find_one({"_id": normalize_report_id(arg)})
         if not doc:
             return random.choice(INVALID_REPORT_REPLIES).format(rid=arg.strip()), None
         st_label, st_emoji, _ = REPORT_STATUS_META.get(doc.get("status", "pending"), ("Pending", "⏳", "warn"))
         note = (doc.get("admin_note") or "").strip()
-        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label}{'\n✪ ' + note if note else ''}", None
+        note_line = f"\n✪ {note}" if note else ""
+        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label}{note_line}", None
     if cmd == "treports":
         if not is_admin(sender):
             return "Staff only.", None
@@ -1190,22 +1221,23 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd == "help":
-        return "Commands: !quest, !rateprofile, !lasttop, !report, !checkreport, !limit, !ai, !roast, !ship, !rizzcheck, !top, !stats\nStaff: !treports, !setquest, !gotd, !cgame, !accfrs, !invite", None
+        return "Commands: !quest, !rateprofile, !lasttop, !report, !checkreport, !limit, !ai, !roast, !ship, !rizzcheck, !top, !stats\n\nStaff: !treports, !setquest, !gotd, !cgame, !accfrs, !invite", None
     if cmd == "ai":
-        return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else "🚨 Syntax\n\n!ai <question>", None
+        return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else "🚨 Syntax: !ai <question>", None
     if cmd == "roast":
         target = parse_single_username(arg) if arg else sender
-        return ("🚨 Syntax\n\n!roast [@username]", None) if (arg and not target) else (ask_gemini(sender, f"Deliver a dry, witty roast of '{target}'."), None)
+        return ("🚨 Syntax: !roast [@username]", None) if (arg and not target) else (ask_gemini(sender, f"Deliver a dry, witty roast of '{target}'."), None)
     if cmd == "ship":
         names = [n.lstrip("@") for n in re.split(r"\s+", arg) if n]
         if len(names) != 2:
-            return "🚨 Syntax\n\n!ship @user1 @user2", None
+            return "🚨 Syntax: !ship @user1 @user2", None
         a, b = names[0], names[1]
         score = sum(ord(c) * (i + 1) for i, c in enumerate("".join(sorted([a.lower(), b.lower()])))) % 101
-        return f"😍💌💘💝\n{a} 💞 {b} = {score}%\n😉 Vibe: {'High synergy' if score > 80 else 'Volatile pair' if score > 45 else 'Low odds'}", None
+        vibe = "High synergy" if score > 80 else "Volatile pair" if score > 45 else "Low odds"
+        return f"😍💌💘💝\n{a} 💞 {b} = {score}%\n😉 Vibe: {vibe}", None
     if cmd == "rizzcheck":
         line = f"Line: '{arg}'" if arg else get_last_chat_message(exclude_sender=sender)
-        return ("🚨 Syntax\n\n !rizzcheck [pick-up line]", None) if not line else (judge_prompt(sender, f"Grade this opener: {line}. Start with '📈 6-10/10 —' or '📉 1-5/10 —'."), None)
+        return ("🚨 Syntax: !rizzcheck [pick-up line]", None) if not line else (judge_prompt(sender, f"Grade this opener: {line}. Start with '📈 6-10/10 —' or '📉 1-5/10 —'."), None)
     return None, None
 
 
@@ -1213,7 +1245,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 # MOBILE-FIRST DARK TELEMETRY STUDIO (SIDEBAR + SVG CHARTS + 24H + STAFF GATE)
 # ==============================================================================
 
-DASHBOARD_HTML = """<!DOCTYPE html>
+DASHBOARD_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -1379,6 +1411,19 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </aside>
 
   <main class="main">
+    <div class="topbar">
+      <div class="search-wrap"><input id="qSearch" placeholder="Search member handle..."></div>
+      <div class="row">
+        <select id="qFilter" style="width:136px">
+          <option value="in_gc">In GC</option>
+          <option value="active">Active</option>
+          <option value="inactive">Zero Msg</option>
+          <option value="removed">Exited</option>
+          <option value="all">All</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
+      </div>
+    </div>
 
     <div class="kpi-row">
       <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
@@ -2104,6 +2149,7 @@ def api_admin_settings(payload: SettingsPayload, x_admin_secret: str = Header(de
     if config_col is None:
         raise HTTPException(status_code=503, detail="MONGODB NOT CONNECTED")
     config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_ai_limit": max(1, min(200, payload.daily_ai_limit)), "daily_quest_user_limit": max(1, min(20, payload.daily_quest_user_limit)), "quest_global_cooldown_sec": max(15.0, min(300.0, payload.quest_global_cooldown_sec)), "daily_report_user_limit": max(1, min(20, payload.daily_report_user_limit)), "maintenance_mode": bool(payload.maintenance_mode)}}, upsert=True)
+    invalidate_config_cache()
     return {"status": "ok", "message": "Settings updated"}
 
 
@@ -2149,6 +2195,7 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
         snap = _capture_last_week_top10_snapshot(boundary, now_ts)
         members_col.update_many({}, {"$set": {"weekly_msgs": 0}})
         config_col.update_one({"_id": "bot_config"}, {"$set": {"last_reset_ts": boundary, "last_week_top10": snap, "last_week_top10_announced_ts": boundary}}, upsert=True)
+        invalidate_config_cache()
         if snap.get("entries"):
             _queue_weekly_top10_announcement(snap)
     return {"status": "ok", "message": "Weekly tallies zeroed"}
@@ -2161,12 +2208,14 @@ def api_admin_gotd(payload: GotdPayload, x_admin_secret: str = Header(default=""
         raise HTTPException(status_code=503, detail="MONGODB NOT CONNECTED")
     if payload.op == "clear":
         config_col.update_one({"_id": "bot_config"}, {"$set": {"gotd": None}}, upsert=True)
+        invalidate_config_cache()
         return {"status": "ok", "message": "Rotation stopped"}
     parsed, err = parse_cgame_args(payload.raw_args, "!gotd")
     if err:
         raise HTTPException(status_code=400, detail=err)
     doc = {"game": parsed["game"], "players": parsed["players"], "mode": "Live", "options": parsed["options"], "set_by": "Hub"}
     config_col.update_one({"_id": "bot_config"}, {"$set": {"gotd": doc}}, upsert=True)
+    invalidate_config_cache()
     return {"status": "ok", "message": f"Rotation set: {format_game_summary(doc)}"}
 
 
@@ -2192,7 +2241,7 @@ def api_admin_role(payload: RoleOpPayload, x_admin_secret: str = Header(default=
     target = payload.target.lstrip("@").strip()
     if not target:
         raise HTTPException(status_code=400, detail="USERNAME REQUIRED")
-    cfg = get_config()
+    cfg = get_config(force_refresh=True)
     if payload.op == "add_admin":
         config_col.update_one({"_id": "bot_config"}, {"$addToSet": {"admins": target, "whitelist": target}}, upsert=True)
     elif payload.op == "remove_admin":
@@ -2207,6 +2256,7 @@ def api_admin_role(payload: RoleOpPayload, x_admin_secret: str = Header(default=
             config_col.update_one({"_id": "bot_config"}, {"$pull": {"whitelist": ex}})
     else:
         raise HTTPException(status_code=400, detail="INVALID OPERATION")
+    invalidate_config_cache()
     return {"status": "ok", "message": "Roster updated"}
 
 
@@ -2311,6 +2361,7 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
         excl = list(scanned | {u.lower() for u in cfg.get("admins", [])} | {u.lower() for u in cfg.get("whitelist", [])})
         removed = members_col.update_many({"_id": {"$nin": excl}, "in_gc": {"$ne": False}}, {"$set": {"in_gc": False, "removed_at": now_ts}}).modified_count
     config_col.update_one({"_id": "bot_config"}, {"$set": {"last_member_sync_date": datetime.now(IST).strftime("%Y-%m-%d"), "last_member_sync_ts": now_ts, "last_member_sync_stats": {"scanned": len(scanned), "added": inserted, "removed": removed}}}, upsert=True)
+    invalidate_config_cache()
     return {"status": "ok", "scanned": len(scanned), "added": inserted, "removed": removed}
 
 
