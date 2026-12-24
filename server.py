@@ -900,6 +900,8 @@ class PushLogsPayload(BaseModel):
     device_id: str = ""; logs: list[LogEntry] = []
 class RoleOpPayload(BaseModel):
     op: str; target: str = ""
+class MergeUserPayload(BaseModel):
+    previous_username: str; new_username: str
 class QuestPayload(BaseModel):
     op: str = "set"; game: str = ""; num_games: int = 2; min_players: int | None = None; in_gc: bool = True
 class SettingsPayload(BaseModel):
@@ -1250,7 +1252,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .tag.i { background: var(--sky-s); color: #7dd3fc; }
   .tag.d { background: var(--card-2); color: var(--dim); }
 
-  /* Sticky handle column + hidden scrollbars */
   .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); border-radius: 10px; }
   table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
   th, td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
@@ -1278,7 +1279,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .rev-scroll { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
   .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; font-size: 0.79rem; min-width: 0; }
 
-  /* Fancy coder terminal */
   .term-card { background: #06070c; border: 1px solid rgba(124, 58, 237, 0.35); border-radius: 14px; padding: 14px; margin-bottom: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.03); }
   .term-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
   .term-dot { width: 8px; height: 8px; border-radius: 50%; }
@@ -1466,7 +1466,17 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
+        <!-- ID Change (Merge existing DB usernames) -->
         <div class="card" style="margin-top:14px">
+          <div class="card-h"><div><h2>ID change</h2><p>Merge existing DB records into new username and delete previous record</p></div></div>
+          <div class="row">
+            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Existing old handle..."></div>
+            <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="Existing new handle..."></div>
+            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnMergeUser">Merge</button></div>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-h"><div><h2>Limits &amp; Mode</h2><p>Runtime quotas &amp; maintenance toggle</p></div></div>
           <div class="grid-4" style="margin-bottom:10px">
             <div><label class="field-lbl" for="lAi">AI / Day</label><input id="lAi" type="number" placeholder="AI/d"></div>
@@ -1504,15 +1514,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="card-h"><div><h2>Admins &amp; Whitelist</h2><p>Manage staff &amp; kick-shielded handles</p></div></div>
           <div class="row" style="margin-bottom:12px">
             <div class="grow"><label class="field-lbl" for="roleIn">Username</label><input id="roleIn" placeholder="Username"></div>
-            <div class="row" style="align-self:flex-end"><button class="btn" type="button" id="btnAddAdm">+ Admin</button><button class="btn btn-e" type="button" id="btnAddWl">+ Shield</button></div>
+            <div class="row" style="align-self:flex-end"><button class="btn" type="button" id="btnAddAdm">+ Admin</button><button class="btn btn-e" type="button" id="btnAddWl">+ Whitelist</button></div>
           </div>
           <div class="grid-2">
             <div>
-              <div class="field-lbl">Admins Roster</div>
+              <div class="field-lbl">Admins</div>
               <div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Admin</th><th>Action</th></tr></thead><tbody id="admRows"></tbody></table></div>
             </div>
             <div>
-              <div class="field-lbl">Whitelist (Shielded) Roster</div>
+              <div class="field-lbl">Whitelisted</div>
               <div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Shielded</th><th>Action</th></tr></thead><tbody id="wlRows"></tbody></table></div>
             </div>
           </div>
@@ -1537,9 +1547,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   function lock() { localStorage.removeItem('atx_studio_key'); setAuth(false); showView('overview'); syncAll(); }
   function drawLineChart(series) { const svg = document.getElementById('lineChart'); const vals = (series || []).map(x => Number(x.msgs || 0)); const labels = (series || []).map(x => x.label || ''); const total = vals.reduce((a, b) => a + b, 0); document.getElementById('total7dTag').textContent = total + ' msgs'; if (!vals.length) { svg.innerHTML = ''; return; } const maxV = Math.max(1, ...vals); const padL = 36, padR = 16, padT = 16, padB = 34, W = 600, H = 210; const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]); const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '); const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z'; svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7c3aed" stop-opacity="0.45"/><stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(148,163,184,0.2)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#a78bfa" stroke-width="2.5"/>' + pts.map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#10b981"/><text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#8b94b3" font-size="11" text-anchor="middle">' + esc(p[3]) + '</text>').join(''); }
   function drawDonut(act24, dead24, outCnt) { const svg = document.getElementById('donutChart'); const total = Math.max(1, act24 + dead24 + outCnt); const pctLive = Math.round((act24 / Math.max(1, act24 + dead24)) * 100); document.getElementById('pulseTag').textContent = pctLive + '% live'; document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt; const r = 50, c = 2 * Math.PI * r; const segs = [[act24, '#10b981'], [dead24, '#eab308'], [outCnt, '#f43f5e']]; let offset = 0; svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#f1f5ff" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>'; }
-  async function syncAll() { try { const r = await fetch('/api/dashboard', { headers: hdrs() }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); S.data = d; setAuth(Boolean(d.is_admin)); document.getElementById('led').classList.toggle('live', Boolean(d.host_online)); const mems = d.members || []; const inGc = mems.filter(m => m.in_gc !== false); const outCnt = mems.length - inGc.length; const cutoff = Date.now() / 1000 - 86400; const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length; const dead24 = inGc.length - act24; document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24; document.getElementById('kDead24').textContent = dead24; document.getElementById('kOut').textContent = outCnt; drawLineChart(d.daily_7d || []); drawDonut(act24, dead24, outCnt); paintRoster(); paintArchive(); if (d.is_admin) { document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby'; document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd'); document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0); const qb = document.getElementById('qBar'); if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden'); document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'None set'; document.getElementById('lAi').value = d.daily_ai_limit != null ? d.daily_ai_limit : 40; document.getElementById('lQ').value = d.daily_quest_user_limit != null ? d.daily_quest_user_limit : 3; document.getElementById('lCd').value = d.quest_global_cooldown_sec != null ? d.quest_global_cooldown_sec : 90; document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3; document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode)); paintRoleTables(); if (S.view === 'staff') { loadReports(); loadReviews(); pollLogs(); } } } catch { toast('Sync error'); } }
+  async function syncAll() { try { const r = await fetch('/api/dashboard', { headers: hdrs() }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); S.data = d; setAuth(Boolean(d.is_admin)); document.getElementById('led').classList.toggle('live', Boolean(d.host_online)); const mems = d.members || []; const inGc = mems.filter(m => m.in_gc !== false); const outCnt = mems.length - inGc.length; const cutoff = Date.now() / 1000 - 86400; const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length; const dead24 = inGc.length - act24; document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24; document.getElementById('kDead24').textContent = dead24; document.getElementById('kOut').textContent = outCnt; drawLineChart(d.daily_7d || []); drawDonut(act24, dead24, outCnt); paintRoster(); paintArchive(); if (d.is_admin) { document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby'; document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd'); document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0); const qb = document.getElementById('qBar'); if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden'); document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'No quest is set yet!'; document.getElementById('lAi').value = d.daily_ai_limit != null ? d.daily_ai_limit : 40; document.getElementById('lQ').value = d.daily_quest_user_limit != null ? d.daily_quest_user_limit : 3; document.getElementById('lCd').value = d.quest_global_cooldown_sec != null ? d.quest_global_cooldown_sec : 90; document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3; document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode)); paintRoleTables(); if (S.view === 'staff') { loadReports(); loadReviews(); pollLogs(); } } } catch { toast('Sync error'); } }
   function paintRoster() { const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(); const f = document.getElementById('qFilter').value; const isAdm = Boolean(S.data.is_admin); const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; }); document.getElementById('rosterBody').innerHTML = rows.map((m, i) => { const inGc = m.in_gc !== false; const extra = isAdm ? '<td>' + (m.spam_warnings || 0) + '</td>' : ''; const kick = isAdm ? '<td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td>' : ''; return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col mono">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td>' + extra + '<td class="mono" style="color:var(--dim)">' + ago(m.last_seen) + '</td>' + kick + '</tr>'; }).join(''); }
-  function paintArchive() { const snap = S.data.last_week_top10; const entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : []; document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : '!toplw snapshot'; document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--gold)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No snapshot yet.</span></div>'; }
+  function paintArchive() { const snap = S.data.last_week_top10; const entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : []; document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : '!toplw snapshot'; document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--gold)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records yet.</span></div>'; }
   function paintRoleTables() {
     document.getElementById('admRows').innerHTML = (S.data.admins || []).map(u => '<tr><td class="mono">' + esc(u) + '</td><td><button class="btn btn-r btn-sm" type="button" data-rm-adm="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
     document.getElementById('wlRows').innerHTML = (S.data.whitelist || []).map(u => '<tr><td class="mono">' + esc(u) + '</td><td><button class="btn btn-ghost btn-sm" type="button" data-rm-wl="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
@@ -1585,6 +1595,19 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     document.getElementById('actSync').addEventListener('click', () => runAct('sync_members'));
     document.getElementById('actResetWk').addEventListener('click', async () => { if (!confirm('Reset all weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdrs() }); toast('Weekly reset'); syncAll(); });
     document.getElementById('btnAnn').addEventListener('click', () => { const el = document.getElementById('annIn'); const v = el.value.trim(); if (!v) return; el.value = ''; runAct('announce', { message: v }); });
+    document.getElementById('btnMergeUser').addEventListener('click', async () => {
+      const prevU = document.getElementById('mergePrev').value.replace(/^@/, '').trim();
+      const newU = document.getElementById('mergeNew').value.replace(/^@/, '').trim();
+      if (!prevU || !newU) return toast('Enter both usernames');
+      if (!confirm('Merge ' + prevU + ' into ' + newU + ' and delete ' + prevU + '?')) return;
+      const r = await fetch('/api/admin/merge_user', { method: 'POST', headers: hdrs(), body: JSON.stringify({ previous_username: prevU, new_username: newU }) });
+      const d = await r.json();
+      if (!r.ok) return toast(d.detail || 'Merge failed');
+      document.getElementById('mergePrev').value = '';
+      document.getElementById('mergeNew').value = '';
+      toast(d.message || 'Merged');
+      syncAll();
+    });
     document.getElementById('btnSaveQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: document.getElementById('qGame').value.trim(), num_games: +document.getElementById('qCnt').value || 2, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' }) }); toast('Quest saved'); syncAll(); });
     document.getElementById('btnClearQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAll(); });
     document.getElementById('btnSaveCfg').addEventListener('click', async () => { await fetch('/api/admin/settings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); toast('Applied'); syncAll(); });
@@ -1690,6 +1713,112 @@ def api_dashboard(x_admin_secret: str = Header(default="")):
         return {"bot": BOT_NAME, "is_admin": False, "last_week_top10": cfg.get("last_week_top10"), "daily_7d": daily_7d, "members": members}
     now = time.time()
     return {"bot": BOT_NAME, "is_admin": True, "active_host": active_host["device_id"], "host_online": bool(active_host["device_id"] and (now - active_host["last_seen"]) <= HOST_TIMEOUT_SEC), "admins": cfg.get("admins", []), "whitelist": cfg.get("whitelist", []), "daily_quest": cfg.get("daily_quest"), "last_week_top10": cfg.get("last_week_top10"), "daily_ai_limit": ai_lim, "daily_quest_user_limit": q_lim, "quest_global_cooldown_sec": q_cd, "daily_report_user_limit": r_lim, "report_counts": get_report_counts(), "maintenance_mode": maint, "last_member_sync_ts": cfg.get("last_member_sync_ts", 0.0), "last_member_sync_stats": cfg.get("last_member_sync_stats", {}), "pending_actions": get_pending_actions_summary(), "daily_7d": daily_7d, "members": members, "buffered_updates": len(pending_updates)}
+
+
+@app.post("/api/admin/merge_user")
+def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header(default="")):
+    verify_admin_token(x_admin_secret)
+    if members_col is None:
+        raise HTTPException(status_code=503, detail="MONGODB NOT CONNECTED")
+    prev_raw = (payload.previous_username or "").lstrip("@").strip()
+    new_raw = (payload.new_username or "").lstrip("@").strip()
+    if not prev_raw or not new_raw:
+        raise HTTPException(status_code=400, detail="BOTH USERNAMES REQUIRED")
+    prev_key, new_key = prev_raw.lower(), new_raw.lower()
+    if prev_key == new_key:
+        raise HTTPException(status_code=400, detail="PREVIOUS AND NEW USERNAMES MUST DIFFER")
+
+    flush_activity_buffer(force=True)
+    prev_doc = members_col.find_one({"_id": prev_key})
+    new_doc = members_col.find_one({"_id": new_key})
+    if not prev_doc:
+        raise HTTPException(status_code=404, detail=f"PREVIOUS USER '{prev_raw}' NOT FOUND IN DB")
+    if not new_doc:
+        raise HTTPException(status_code=404, detail=f"NEW USER '{new_raw}' NOT FOUND IN DB")
+
+    merged_weekly = int(new_doc.get("weekly_msgs", 0)) + int(prev_doc.get("weekly_msgs", 0))
+    merged_total = int(new_doc.get("total_msgs", 0)) + int(prev_doc.get("total_msgs", 0))
+    merged_spam = int(new_doc.get("spam_warnings", 0)) + int(prev_doc.get("spam_warnings", 0))
+    merged_seen = max(float(new_doc.get("last_seen", 0.0)), float(prev_doc.get("last_seen", 0.0)))
+    merged_in_gc = bool(new_doc.get("in_gc", True) is not False or prev_doc.get("in_gc", True) is not False)
+
+    members_col.update_one(
+        {"_id": new_key},
+        {
+            "$set": {
+                "username": new_doc.get("username") or new_raw,
+                "weekly_msgs": merged_weekly,
+                "total_msgs": merged_total,
+                "spam_warnings": merged_spam,
+                "last_seen": merged_seen,
+                "in_gc": merged_in_gc,
+                "merged_from": prev_doc.get("username") or prev_raw,
+                "merged_at": time.time(),
+            }
+        },
+    )
+    members_col.delete_one({"_id": prev_key})
+
+    if ai_reviews_col is not None:
+        prev_rev = ai_reviews_col.find_one({"_id": prev_key})
+        if prev_rev:
+            new_rev = ai_reviews_col.find_one({"_id": new_key}) or {}
+            q_merged = (list(new_rev.get("questions", [])) + list(prev_rev.get("questions", [])))[-24:]
+            ai_reviews_col.update_one(
+                {"_id": new_key},
+                {
+                    "$set": {
+                        "username": new_doc.get("username") or new_raw,
+                        "strikes": int(new_rev.get("strikes", 0)) + int(prev_rev.get("strikes", 0)),
+                        "spam_warnings": int(new_rev.get("spam_warnings", 0)) + int(prev_rev.get("spam_warnings", 0)),
+                        "ai_cooldown_until": max(float(new_rev.get("ai_cooldown_until", 0.0)), float(prev_rev.get("ai_cooldown_until", 0.0))),
+                        "questions": q_merged,
+                        "review_status": new_rev.get("review_status") or prev_rev.get("review_status") or "needs_review",
+                    }
+                },
+                upsert=True,
+            )
+            ai_reviews_col.delete_one({"_id": prev_key})
+
+    if profiles_col is not None:
+        prev_prof = profiles_col.find_one({"_id": prev_key})
+        if prev_prof:
+            new_prof = profiles_col.find_one({"_id": new_key}) or {}
+            cutoff = time.time() - RATE_PROFILE_WINDOW_SEC
+            ts_union = sorted({
+                float(t)
+                for t in (list(new_prof.get("success_uses_ts") or []) + list(prev_prof.get("success_uses_ts") or []))
+                if float(t) > cutoff
+            })
+            prof_updates = {"username": new_doc.get("username") or new_raw, "success_uses_ts": ts_union}
+            if not new_prof.get("last_review") and prev_prof.get("last_review"):
+                prof_updates["last_review"] = prev_prof["last_review"]
+            profiles_col.update_one({"_id": new_key}, {"$set": prof_updates}, upsert=True)
+            profiles_col.delete_one({"_id": prev_key})
+
+    for cache, lock in ((ai_usage_cache, ai_usage_lock), (quest_usage_cache, quest_usage_lock), (report_usage_cache, report_usage_lock)):
+        with lock:
+            cache.pop(prev_key, None)
+            cache.pop(new_key, None)
+    with rate_profile_lock:
+        user_rate_profile_success_ts.pop(prev_key, None)
+        user_rate_profile_success_ts.pop(new_key, None)
+
+    if config_col is not None:
+        cfg = get_config(force_refresh=True)
+        for field in ("admins", "whitelist"):
+            vals = list(cfg.get(field, []))
+            if any(u.lower() == prev_key for u in vals):
+                filtered = [u for u in vals if u.lower() != prev_key]
+                if not any(u.lower() == new_key for u in filtered):
+                    filtered.append(new_doc.get("username") or new_raw)
+                config_col.update_one({"_id": "bot_config"}, {"$set": {field: filtered}})
+        invalidate_config_cache()
+
+    return {
+        "status": "ok",
+        "message": f"Merged {prev_raw} -> {new_raw} (wk: {merged_weekly}, total: {merged_total})",
+    }
 
 
 @app.get("/api/admin/reviews")
