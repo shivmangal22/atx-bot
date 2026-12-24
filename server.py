@@ -1247,7 +1247,7 @@ CODER_BASE_CSS = r"""
   .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
   .kpi { background: var(--card); border: 1px solid var(--line); border-top: 2px solid var(--neon); border-radius: 10px; padding: 13px 14px; min-width: 0; position: relative; }
-  .kpi::before { content: "//"; position: absolute; right: 12px; top: 10px; font-size: 0.72rem; color: rgba(34,211,238,0.3); }
+  .kpi::before { content: "💎"; position: absolute; right: 12px; top: 10px; font-size: 0.72rem; color: rgba(34,211,238,0.3); }
   .kpi .k { font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.07em; }
   .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
   .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
