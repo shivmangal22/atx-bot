@@ -125,7 +125,7 @@ SHIP_VIBES = (
 
 
 def syntax_reply(usage: str, desc: str) -> str:
-    return f"🚨 Syntax: {usage}\n\n✒️ {desc}"
+    return f"🚨 Syntax: {usage}\n✒️ {desc}"
 
 
 _PROMPT_INJECTION_PATTERNS = re.compile(
@@ -335,7 +335,7 @@ def enforce_ai_moderation(username: str, text: str) -> tuple[bool, str | None]:
     doc = ai_reviews_col.find_one({"_id": key}) or {}
     cd_until = float(doc.get("ai_cooldown_until", 0.0))
     if cd_until > now:
-        return True, f"🧊 {username}, AI is benched for ~{max(1, int((cd_until - now) // 60))}m after repeated triggers."
+        return True, f"🧊 {username}, AI is banned for ~{max(1, int((cd_until - now) // 60))}m after repeated triggers."
     category = classify_ai_abuse(username, text)
     if not category:
         return False, None
@@ -353,7 +353,7 @@ def enforce_ai_moderation(username: str, text: str) -> tuple[bool, str | None]:
     if strikes > AI_ABUSE_STRIKE_LIMIT:
         updates["ai_cooldown_until"] = now + AI_ABUSE_COOLDOWN_SEC
         ai_reviews_col.update_one({"_id": key}, {"$set": updates}, upsert=True)
-        return True, f"🔇 {username} passed {AI_ABUSE_STRIKE_LIMIT} strikes ({strikes} total)—4h AI bench activated."
+        return True, f"🔇 {username} passed {AI_ABUSE_STRIKE_LIMIT} strikes ({strikes} total)—4h AI ban activated."
     ai_reviews_col.update_one({"_id": key}, {"$set": updates}, upsert=True)
     kind_txt = "restricted topics" if category == "lethal_illegal" else "loop/bypass attempts"
     return True, f"📌 Strike {strikes}/{AI_ABUSE_STRIKE_LIMIT} for {username}: steer clear of {kind_txt}."
@@ -1051,7 +1051,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             hrs, rm = divmod(mins, 60)
             eta = f"{hrs}h {rm}m" if hrs else f"{rm}m"
             return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{eta} left).", None
-        return f"🪞 Stalking @{sender}'s profile. Give me 20sec!\n\n[{used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h]", {"type": "rate_profile", "target": sender}
+        return f"🪞 Stalking @{sender}'s profile. Give me 20sec!\n[Used {used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h limit]", {"type": "rate_profile", "target": sender}
     if cmd == "auth":
         if not arg or config_col is None or not ADMIN_SECRET:
             return None, None
@@ -1111,7 +1111,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "Lemme take a nap 😴", None
         flush_activity_buffer(force=True)
         top_docs = list(members_col.find({"in_gc": {"$ne": False}}).sort("weekly_msgs", -1).limit(10))
-        return ("No weekly yapper recorded yet.", None) if not top_docs else ("📈 Weekly msgs count\n\n" + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
+        return ("No weekly yapper recorded yet.", None) if not top_docs else ("Weekly msgs count 📈📊\n\n" + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
     if cmd == "stats":
         if members_col is None:
             return "Lemme take a nap 😴", None
@@ -1123,7 +1123,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"Here is {doc['username']}{exited}'s ATX stats (weekly + lifetime)📈💎\n\nMessages this week: {doc.get('weekly_msgs', 0)} ⋮⋮ Overall: {doc.get('total_msgs', 0)} msgs 🔥🍟", None
+        return f"Here is {doc['username']}{exited}'s ATX stats (weekly + lifetime)📈💎\n\nMessages this week: {doc.get('weekly_msgs', 0)} ⋮⋮ Overall: {doc.get('total_msgs', 0)} msgs 🔥💫", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1201,17 +1201,17 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 
 
 # ==============================================================================
-# CODER VIBE THEME (MEMBER PORTAL + SEPARATE ADMIN DESK, NO TERMINAL)
+# UPGRADED CODER THEME (CLEAN AUTH GATE + CHARTS ABOVE ROSTER)
 # ==============================================================================
 
 CODER_BASE_CSS = r"""
   :root {
-    --bg: #05070c; --rail: #080b14; --card: #0c111d; --card-2: #121929;
-    --line: rgba(0, 245, 212, 0.16); --ink: #e6fffa; --dim: #7b93a8;
-    --neon: #00f5d4; --neon-s: rgba(0, 245, 212, 0.14);
-    --lime: #a3e635; --lime-s: rgba(163, 230, 53, 0.14);
-    --violet: #9d4edd; --violet-s: rgba(157, 78, 221, 0.18);
-    --gold: #facc15; --gold-s: rgba(250, 204, 21, 0.14);
+    --bg: #070a12; --rail: #0b101d; --card: #0f1626; --card-2: #151f34;
+    --line: rgba(56, 189, 248, 0.16); --ink: #eef6ff; --dim: #7c91ab;
+    --neon: #22d3ee; --neon-s: rgba(34, 211, 238, 0.14);
+    --lime: #34d399; --lime-s: rgba(52, 211, 153, 0.14);
+    --violet: #a78bfa; --violet-s: rgba(167, 139, 250, 0.16);
+    --gold: #fbbf24; --gold-s: rgba(251, 191, 36, 0.14);
     --rose: #fb7185; --rose-s: rgba(251, 113, 133, 0.15);
   }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: none; }
@@ -1219,14 +1219,16 @@ CODER_BASE_CSS = r"""
   html, body {
     background-color: var(--bg);
     background-image:
-      linear-gradient(rgba(0, 245, 212, 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0, 245, 212, 0.035) 1px, transparent 1px),
-      radial-gradient(circle at 85% 0%, rgba(157, 78, 221, 0.16), transparent 45%);
-    background-size: 28px 28px, 28px 28px, 100% 100%;
+      radial-gradient(circle at 12% 0%, rgba(34, 211, 238, 0.11), transparent 38%),
+      radial-gradient(circle at 92% 8%, rgba(167, 139, 250, 0.12), transparent 40%),
+      linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
     color: var(--ink); font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     min-height: 100dvh; overflow-x: clip;
   }
   .layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100dvh; }
+  .layout.locked { grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px; }
   .sidebar { background: var(--rail); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; }
   .brand { padding: 4px 10px 14px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
   .brand-top { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; color: var(--neon); letter-spacing: 0.04em; }
@@ -1235,17 +1237,17 @@ CODER_BASE_CSS = r"""
   .brand-sub { font-size: 0.7rem; color: var(--dim); margin-top: 3px; }
   .nav-btn { width: 100%; text-align: left; background: transparent; color: var(--dim); border: 1px solid transparent; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; min-height: 40px; }
   .nav-btn:hover { color: var(--neon); background: var(--card); border-color: var(--line); }
-  .nav-btn.active { color: #041012; background: var(--neon); border-color: var(--neon); font-weight: 800; }
+  .nav-btn.active { color: #051218; background: linear-gradient(90deg, var(--neon), var(--lime)); border-color: transparent; font-weight: 800; }
   .main { padding: 14px 14px 64px; max-width: 1240px; width: 100%; min-width: 0; margin: 0 auto; }
   @media (min-width: 700px) { .main { padding: 18px 20px 64px; } }
-  input, select { width: 100%; min-width: 0; background: #050811; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
+  input, select { width: 100%; min-width: 0; background: #060913; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
   @media (min-width: 700px) { input, select { font-size: 0.82rem; min-height: 38px; padding: 8px 12px; } }
-  input:focus, select:focus { border-color: var(--neon); box-shadow: 0 0 0 2px rgba(0,245,212,0.14); }
+  input:focus, select:focus { border-color: var(--neon); box-shadow: 0 0 0 2px rgba(34,211,238,0.16); }
   .field-lbl { display: block; font-size: 0.66rem; color: var(--neon); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
   .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
-  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px; min-width: 0; position: relative; }
-  .kpi::before { content: ">_"; position: absolute; right: 12px; top: 10px; font-size: 0.72rem; color: rgba(0,245,212,0.28); }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-top: 2px solid var(--neon); border-radius: 10px; padding: 13px 14px; min-width: 0; position: relative; }
+  .kpi::before { content: "//"; position: absolute; right: 12px; top: 10px; font-size: 0.72rem; color: rgba(34,211,238,0.3); }
   .kpi .k { font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.07em; }
   .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
   .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
@@ -1257,18 +1259,18 @@ CODER_BASE_CSS = r"""
   .card-h p { font-size: 0.73rem; color: var(--dim); }
   .lb-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
   @media (min-width: 640px) { .lb-tools { flex-direction: row; align-items: center; } .lb-tools .q-wrap { flex: 1 1 auto; min-width: 0; } .lb-tools .q-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; } }
-  .btn { background: var(--neon); color: #041012; border: 1px solid var(--neon); padding: 9px 13px; border-radius: 8px; font: inherit; font-size: 0.78rem; font-weight: 800; cursor: pointer; white-space: nowrap; min-height: 40px; }
+  .btn { background: linear-gradient(90deg, var(--neon), var(--lime)); color: #051218; border: 1px solid transparent; padding: 9px 13px; border-radius: 8px; font: inherit; font-size: 0.78rem; font-weight: 800; cursor: pointer; white-space: nowrap; min-height: 40px; }
   @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.76rem; } }
   .btn:hover { filter: brightness(1.08); }
   .btn-sm { padding: 6px 10px; font-size: 0.72rem; min-height: 34px; }
   .btn-ghost { background: var(--card-2); color: var(--ink); border-color: var(--line); }
-  .btn-e { background: var(--lime-s); color: var(--lime); border-color: rgba(163,230,53,0.4); }
-  .btn-g { background: var(--gold-s); color: var(--gold); border-color: rgba(250,204,21,0.4); }
+  .btn-e { background: var(--lime-s); color: var(--lime); border-color: rgba(52,211,153,0.4); }
+  .btn-g { background: var(--gold-s); color: var(--gold); border-color: rgba(251,191,36,0.4); }
   .btn-r { background: var(--rose-s); color: var(--rose); border-color: rgba(251,113,133,0.4); }
   .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.68rem; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
-  .tag.v { background: var(--violet-s); color: #d8b4fe; border-color: rgba(157,78,221,0.35); }
-  .tag.e { background: var(--lime-s); color: var(--lime); border-color: rgba(163,230,53,0.35); }
-  .tag.g { background: var(--gold-s); color: var(--gold); border-color: rgba(250,204,21,0.35); }
+  .tag.v { background: var(--violet-s); color: #ddd6fe; border-color: rgba(167,139,250,0.35); }
+  .tag.e { background: var(--lime-s); color: var(--lime); border-color: rgba(52,211,153,0.35); }
+  .tag.g { background: var(--gold-s); color: var(--gold); border-color: rgba(251,191,36,0.35); }
   .tag.r { background: var(--rose-s); color: var(--rose); border-color: rgba(251,113,133,0.35); }
   .tag.d { background: var(--card-2); color: var(--dim); border-color: var(--line); }
   .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); border-radius: 8px; }
@@ -1301,7 +1303,7 @@ CODER_BASE_CSS = r"""
   .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--neon); color: var(--neon); padding: 10px 14px; border-radius: 8px; font-size: 0.78rem; font-weight: 700; z-index: 120; }
   .hidden { display: none !important; }
   @media (max-width: 880px) {
-    .layout { grid-template-columns: minmax(0, 1fr); }
+    .layout:not(.locked) { grid-template-columns: minmax(0, 1fr); }
     .sidebar { position: sticky; top: 0; z-index: 30; flex-direction: row; align-items: center; overflow-x: auto; -webkit-overflow-scrolling: touch; border-right: none; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 6px; }
     .brand { border-bottom: none; border-right: 1px solid var(--line); margin-bottom: 0; padding: 2px 12px 2px 2px; flex-shrink: 0; }
     .brand-sub { display: none; }
@@ -1324,8 +1326,8 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="brand-top"><span class="dot live"></span><span>XAI</span></div>
       <div class="brand-sub">ATX Family</div>
     </div>
-    <button class="nav-btn active" type="button" data-view="overview">01. Overview</button>
-    <button class="nav-btn" type="button" data-view="commands">02. Commands</button>
+    <button class="nav-btn active" type="button" data-view="overview">Overview</button>
+    <button class="nav-btn" type="button" data-view="commands">Commands</button>
   </aside>
   <main class="main">
     <div class="kpi-row">
@@ -1337,6 +1339,24 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     <section id="view-overview">
       <div class="grid-main">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>Logged GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
+          <svg id="lineChart" viewBox="0 0 600 210" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
+        </div>
+        <div class="card" style="margin-bottom:0">
+          <div class="card-h"><div><h2>GC Chart (24h)</h2><p>Active vs Inactive</p></div><span class="tag e" id="pulseTag">0% Active</span></div>
+          <div class="donut-wrap">
+            <svg id="donutChart" width="132" height="132" viewBox="0 0 140 140" style="flex-shrink:0"></svg>
+            <div class="legend">
+              <span><i class="sw" style="background:var(--lime)"></i><b id="legAct">0</b>: Active</span>
+              <span><i class="sw" style="background:var(--gold)"></i><b id="legDead">0</b>: Inactive</span>
+              <span><i class="sw" style="background:var(--rose)"></i><b id="legOut">0</b>: Removed/Left</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-main" style="margin-top:14px">
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>Weekly Leaderboard (Messages)</h2><p>Resets Tuesday 5:00PM IST</p></div></div>
           <div class="lb-tools">
@@ -1367,24 +1387,6 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>Last Week Top 10</h2><p id="archSub">Last week's Top 10 yappers</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button></div>
           <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div></div>
-        </div>
-      </div>
-
-      <div class="grid-main" style="margin-top:14px">
-        <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>Logged GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
-          <svg id="lineChart" viewBox="0 0 600 210" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
-        </div>
-        <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>GC Chart (24h)</h2><p>Active vs Inactive</p></div><span class="tag e" id="pulseTag">0% Active</span></div>
-          <div class="donut-wrap">
-            <svg id="donutChart" width="132" height="132" viewBox="0 0 140 140" style="flex-shrink:0"></svg>
-            <div class="legend">
-              <span><i class="sw" style="background:var(--lime)"></i><b id="legAct">0</b>: Active</span>
-              <span><i class="sw" style="background:var(--gold)"></i><b id="legDead">0</b>: Inactive</span>
-              <span><i class="sw" style="background:var(--rose)"></i><b id="legOut">0</b>: Removed/Left</span>
-            </div>
-          </div>
         </div>
       </div>
     </section>
@@ -1431,16 +1433,16 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
     const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]);
     const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
     const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z';
-    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00f5d4" stop-opacity="0.35"/><stop offset="100%" stop-color="#00f5d4" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(0,245,212,0.22)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#00f5d4" stroke-width="2.5"/>' + pts.map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#a3e635"/><text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#7b93a8" font-size="11" text-anchor="middle">' + esc(p[3]) + '</text>').join('');
+    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.34"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(56,189,248,0.22)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#22d3ee" stroke-width="2.5"/>' + pts.map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#34d399"/><text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#7c91ab" font-size="11" text-anchor="middle">' + esc(p[3]) + '</text>').join('');
   }
   function drawDonut(act24, dead24, outCnt) {
     const svg = document.getElementById('donutChart');
     const total = Math.max(1, act24 + dead24 + outCnt);
-    document.getElementById('pulseTag').textContent = Math.round((act24 / Math.max(1, act24 + dead24)) * 100) + '% live';
+    document.getElementById('pulseTag').textContent = Math.round((act24 / Math.max(1, act24 + dead24)) * 100) + '% Active';
     document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt;
-    const r = 50, c = 2 * Math.PI * r, segs = [[act24, '#a3e635'], [dead24, '#facc15'], [outCnt, '#fb7185']];
+    const r = 50, c = 2 * Math.PI * r, segs = [[act24, '#34d399'], [dead24, '#fbbf24'], [outCnt, '#fb7185']];
     let offset = 0;
-    svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(123,147,168,0.16)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#e6fffa" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>';
+    svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(124,145,171,0.16)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#eef6ff" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>';
   }
   function paintRoster() {
     const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
@@ -1458,7 +1460,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   function paintArchive() {
     const snap = S.data.last_week_top10, entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : [];
-    document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : '!toplw snapshot';
+    document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : "Last week's Top 10 yappers";
     document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--gold)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div>';
   }
   async function syncAll() {
@@ -1480,7 +1482,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
   document.getElementById('btnCopyArch').addEventListener('click', () => {
     const entries = (S.data.last_week_top10 && S.data.last_week_top10.entries) ? S.data.last_week_top10.entries : [];
     if (!entries.length) return toast('Empty');
-    navigator.clipboard.writeText(entries.map((e, i) => (i + 1) + '. ' + e.username + ' (' + e.weekly_msgs + ')').join(' • ')).then(() => toast('Copied'));
+    navigator.clipboard.writeText(entries.map((e, i) => (i + 1) + '. ' + e.username + ' (' + e.weekly_msgs + ')').join(' ◈ ')).then(() => toast('Copied'));
   });
   syncAll(); setInterval(syncAll, 15000);
 })();
@@ -1498,8 +1500,8 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
 <style>""" + CODER_BASE_CSS + r"""</style>
 </head>
 <body>
-<div class="layout">
-  <aside class="sidebar">
+<div class="layout locked" id="shell">
+  <aside class="sidebar auth-only hidden" id="sidebar">
     <div class="brand">
       <div class="brand-top"><span class="dot" id="led"></span><span>XAI</span></div>
       <div class="brand-sub">Restricted Control</div>
@@ -1508,9 +1510,9 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
     <button class="nav-btn" type="button" data-view="roster">02. Roster</button>
     <button class="nav-btn" type="button" data-view="commands">03. Staff Cmds</button>
   </aside>
-  <main class="main">
-    <div class="card" id="authBox" style="max-width:440px;margin:28px auto">
-      <div class="card-h"><div><h2>sudo auth</h2><p>Admin passcode required</p></div></div>
+  <main class="main" id="mainWrap">
+    <div class="card" id="authBox" style="max-width:420px;width:100%;margin:0 auto">
+      <div class="card-h"><div><h2>sudo auth</h2><p>Admin passcode required</p></div><span class="tag v">LOCKED</span></div>
       <div class="row"><div class="grow"><input type="password" id="passIn" placeholder="X-Admin-Secret"></div><button class="btn" type="button" id="btnUnlock">Unlock</button></div>
     </div>
 
@@ -1535,7 +1537,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="grid-2">
           <div class="card" style="margin-bottom:0">
             <div class="card-h"><div><h2>Broadcast</h2><p>Send announcement to GC</p></div></div>
-            <label class="field-lbl" for="annIn">Payload</label>
+            <label class="field-lbl" for="annIn">Message</label>
             <div class="row"><div class="grow"><input id="annIn" placeholder="Announce in GC as ATXBot..."></div><button class="btn" type="button" id="btnAnn">Send</button></div>
           </div>
           <div class="card" style="margin-bottom:0">
@@ -1553,8 +1555,8 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="card" style="margin-top:14px">
           <div class="card-h"><div><h2>Plato ID change</h2><p>Merge existing records into new username and delete previous record</p></div></div>
           <div class="row">
-            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Existing old handle..."></div>
-            <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="Existing new handle..."></div>
+            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Old Username..."></div>
+            <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="New Username..."></div>
             <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnMergeUser">Merge Now</button></div>
           </div>
         </div>
@@ -1596,15 +1598,15 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
 
       <section id="view-roster" class="hidden">
         <div class="card">
-          <div class="card-h"><div><h2>Member Roster</h2><p>Moderation &amp; kick controls</p></div></div>
+          <div class="card-h"><div><h2>Members List</h2><p>Moderation &amp; kick controls</p></div></div>
           <div class="lb-tools">
-            <div class="q-wrap"><input id="qSearch" placeholder="grep username..."></div>
+            <div class="q-wrap"><input id="qSearch" placeholder="Search username..."></div>
             <div class="q-actions">
               <select id="qFilter" style="width:136px"><option value="in_gc">In GC</option><option value="active">Active</option><option value="inactive">Zero Msg</option><option value="removed">Removed</option><option value="all">All</option></select>
-              <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Sync</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
             </div>
           </div>
-          <div class="tbl-wrap"><table><thead><tr><th class="sticky-col"># Username</th><th>Status</th><th>Week</th><th>Total</th><th>Flags</th><th>Seen</th><th>Action</th></tr></thead><tbody id="rosterBody"></tbody></table></div>
+          <div class="tbl-wrap"><table><thead><tr><th class="sticky-col"># Username</th><th>Status</th><th>Weekly</th><th>Lifetime</th><th>Flags</th><th>Last Seen</th><th>Action</th></tr></thead><tbody id="rosterBody"></tbody></table></div>
         </div>
 
         <div class="card">
@@ -1644,7 +1646,12 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
   function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2400); }
-  function setAuth(ok) { document.getElementById('authBox').classList.toggle('hidden', ok); document.getElementById('adminApp').classList.toggle('hidden', !ok); }
+  function setAuth(ok) {
+    document.getElementById('shell').classList.toggle('locked', !ok);
+    document.getElementById('sidebar').classList.toggle('hidden', !ok);
+    document.getElementById('authBox').classList.toggle('hidden', ok);
+    document.getElementById('adminApp').classList.toggle('hidden', !ok);
+  }
   function showView(name) {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
     document.getElementById('view-ops').classList.toggle('hidden', name !== 'ops');
