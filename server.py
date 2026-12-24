@@ -959,15 +959,6 @@ def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
     return random.choice(HIGH_DEMAND_FALLBACKS if saw_high_demand else ERROR_FALLBACKS)
 
 
-def get_last_chat_message(exclude_sender: str = "") -> str | None:
-    for entry in reversed(chat_history):
-        if not entry.startswith(f"{BOT_NAME}:") and ":" in entry:
-            s, t = entry.split(":", 1)
-            if not t.strip().startswith(PREFIX) and s.strip() != exclude_sender:
-                return f"{s.strip()} said: '{t.strip()}'"
-    return None
-
-
 def judge_prompt(sender: str, mode_rules: str) -> str:
     return ask_gemini(sender, f"Triggered by {sender}. {mode_rules} Output ONLY the verdict and crisp reason.")
 
@@ -1162,19 +1153,49 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if arg and not target:
             return syntax_reply("!roast [@username]", "Delivers a funny, witty roast of you or a single user."), None
         return ask_gemini(sender, f"Deliver a funny, witty roast of '{target}'."), None
+    SHIP_VIBES = (
+    "Ships passing in the dark 🚢",              
+    "Faintest sigh in the wind 🌬️",           
+    "A fleeting glance across town 👀",       
+    "Unspoken longing 🌙",                  
+    "Soft blush in the margin 🌸",          
+    "Quiet daydream at midnight 💭",        
+    "First note of a love song 🎶",         
+    "Lingering eye contact ✨",             
+    "Sweet tension before a kiss 💋",       
+    "Warm hands on a cold evening 🫶",      
+    "Heartbeats finding their rhythm 💓",   
+    "Shared umbrella in the rain ☔",       
+    "Velvet whispers after dark 🕯️",        
+    "Golden hour devotion 🌅",              
+    "Slow dance in the kitchen 🕺",         
+    "Letters never sent, always felt 💌",   
+    "Gravity pulling two souls 🧲",         
+    "Deep, undeniable affection 🌹",        
+    "Written in the constellations 🌌",     
+    "Timeless, aching romance 💘",          
+    "Forever, in every lifetime ♾️",        
+    )
     if cmd == "ship":
         names = [n.lstrip("@") for n in re.split(r"\s+", arg) if n]
         if len(names) != 2:
             return syntax_reply("!ship @user1 @user2", "Calculates a playful compatibility score for two users."), None
         a, b = names[0], names[1]
         score = sum(ord(c) * (i + 1) for i, c in enumerate("".join(sorted([a.lower(), b.lower()])))) % 101
-        vibe = "High synergy" if score > 80 else "Volatile pair" if score > 45 else "Low odds"
-        return f"😍💌💘💝\n{a} 💞 {b} = {score}%\n😉 Vibe: {vibe}", None
+        vibe = SHIP_VIBES[0] if score == 0 else SHIP_VIBES[(score - 1) // 5 + 1]
+        return f"😍💌💘💝\n{a} 💞 {b} = {score}%\nVibe: {vibe}", None
     if cmd == "rizz":
-        line = f"Line: '{arg}'" if arg else get_last_chat_message(exclude_sender=sender)
-        if not line:
-            return syntax_reply("!rizz [pick-up line]", "Judges your pick-up line or the last chat message out of 10."), None
-        return judge_prompt(sender, f"Grade this opener: {line}. Start with rating in range'📈 6-10/10 —' or '📉 1-5/10 —'."), None
+        target = parse_single_username(arg) if arg else sender
+        if arg and not target:
+            return syntax_reply("!rizz [@username]", "Drops a single smooth flirt or pick-up line for that one user."), None
+        return (
+            ask_gemini(
+                sender,
+                f"Requested by {sender}. Deliver ONE smooth, playful flirt or pick-up line aimed at @{target} with proper emojis. "
+                f"Address @{target} directly, no rating scale, no grading, no markdown.",
+            ),
+            None,
+        )
     return None, None
 
 
@@ -1289,9 +1310,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .log-WARN { color: #fde047; }
   .log-ERR { color: #fda4af; }
 
-  .pill-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; background: var(--card-2); border: 1px solid var(--line); padding: 5px 10px; border-radius: 999px; font-size: 0.76rem; }
-  .pill b { color: var(--rose); cursor: pointer; }
   .drawer { position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 90; display: flex; justify-content: flex-end; }
   .drawer-in { width: 100%; max-width: 440px; height: 100%; background: var(--card); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
   .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--violet); color: var(--ink); padding: 10px 14px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; z-index: 120; }
@@ -1324,7 +1342,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="kpi"><div class="k">Removed</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
     </div>
 
-    <!-- Terminal right below stats cards (visible when Staff Desk unlocked) -->
     <div class="term-card staff-only hidden" id="topTerminal">
       <div class="card-h" style="margin-bottom:8px">
         <div>
@@ -1421,7 +1438,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="cmd-card"><code>!stats [@user]</code><p>Single user or your own stats.</p></div>
           <div class="cmd-card"><code>!ai / !xai &lt;prompt&gt;</code><p>Direct AI chat (resets 1:30 PM IST).</p></div>
           <div class="cmd-card"><code>!limit [@user]</code><p>AI quota and bench timer.</p></div>
-          <div class="cmd-card"><code>!roast / !ship / !rizz</code><p>Roast, ship score, and rizz grader.</p></div>
+          <div class="cmd-card"><code>!roast / !ship / !rizz [@user]</code><p>Roast, ship score, and flirt line for one user.</p></div>
           <div class="cmd-card staff"><code>!setqt &lt;game&gt; &lt;1-5&gt; [minP] [nogc]</code><p>Staff: sets or clears today's quest.</p></div>
           <div class="cmd-card staff"><code>!review</code><p>Staff: report docket counts.</p></div>
           <div class="cmd-card staff"><code>!sync / !kick</code><p>Staff: members sync &amp; member kick.</p></div>
@@ -1444,7 +1461,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <!-- Equal-width Broadcast & Daily Quest -->
         <div class="grid-2">
           <div class="card" style="margin-bottom:0">
             <div class="card-h"><div><h2>Broadcast</h2><p>Send announcement to GC</p></div></div>
@@ -1466,7 +1482,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <!-- ID Change (Merge existing DB usernames) -->
         <div class="card" style="margin-top:14px">
           <div class="card-h"><div><h2>ID change</h2><p>Merge existing DB records into new username and delete previous record</p></div></div>
           <div class="row">
@@ -1630,7 +1645,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (t.dataset && t.dataset.kick) return kickUser(t.dataset.kick);
       if (t.dataset && t.dataset.rmAdm) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAll(); }
       if (t.dataset && t.dataset.rmWl) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAll(); }
-      if (t.dataset && t.dataset.bcastU) { return runAct('announce', { message: '📣 Staff ping for @' + t.dataset.bcastU + ': keep prompts & chat clean.' }); }
+      if (t.dataset && t.dataset.bcastU) { return runAct('announce', { message: '📣 @' + t.dataset.bcastU + ': keep prompts & chat clean.' }); }
       if (t.dataset && t.dataset.delRev) {
         if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return;
         const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() });
