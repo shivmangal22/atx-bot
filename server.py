@@ -99,6 +99,30 @@ REPORT_STATUS_META = {
     "useless": ("Useless / For Fun", "🗑️", "rem"),
 }
 
+SHIP_VIBES = (
+    "Ships passing in the dark 🚢",
+    "Faintest sigh in the wind 🌬️",
+    "A fleeting glance across town 👀",
+    "Unspoken longing 🌙",
+    "Soft blush in the margin 🌸",
+    "Quiet daydream at midnight 💭",
+    "First note of a love song 🎶",
+    "Lingering eye contact ✨",
+    "Sweet tension before a kiss 💋",
+    "Warm hands on a cold evening 🫶",
+    "Heartbeats finding their rhythm 💓",
+    "Shared umbrella in the rain ☔",
+    "Velvet whispers after dark 🕯️",
+    "Golden hour devotion 🌅",
+    "Slow dance in the kitchen 🕺",
+    "Letters never sent, always felt 💌",
+    "Gravity pulling two souls 🧲",
+    "Deep, undeniable affection 🌹",
+    "Written in the constellations 🌌",
+    "Timeless, aching romance 💘",
+    "Forever, in every lifetime ♾️",
+)
+
 
 def syntax_reply(usage: str, desc: str) -> str:
     return f"🚨 Syntax: {usage}\n\n✒️ {desc}"
@@ -376,7 +400,7 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SPAM ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
 def contains_sensitive_leak(output_text: str) -> bool:
@@ -540,7 +564,7 @@ def normalize_report_id(raw: str) -> str:
 
 def parse_report_args(arg: str) -> tuple[str | None, str | None, str | None]:
     usage = "!report @username reason:<details>"
-    desc = "Files a moderation report and returns a tracking ID (3/day)."
+    desc = "Files a moderation report and returns a tracking ID (3 uses/day)."
     if not arg or not arg.strip():
         return None, None, syntax_reply(usage, desc)
     m = re.match(r"^@?([a-zA-Z0-9_.\-]+)\s+(?:(?:reason|issue)\s*:\s*)?(.+)$", arg.strip(), flags=re.IGNORECASE | re.DOTALL)
@@ -639,9 +663,9 @@ def _capture_last_week_top10_snapshot(reset_boundary_ts: float, now_ts: float) -
 
 def format_last_week_top10_message(snapshot: dict | None, announce: bool = False) -> str:
     if not snapshot or not snapshot.get("entries"):
-        return "📭 No archived Top 10 from the previous cycle yet."
+        return "📭 No record of Top 10 from the last week yet."
     window = snapshot.get("window_label") or "Previous Week"
-    board = " • ".join(f"{e.get('rank', i)}. {e['username']} ({e['weekly_msgs']})" for i, e in enumerate(snapshot["entries"][:10], 1))
+    board = " ◈ ".join(f"{e.get('rank', i)}. {e['username']} ({e['weekly_msgs']})" for i, e in enumerate(snapshot["entries"][:10], 1))
     return f"🔁 Weekly count reset!\nTop 10 ({window}): {board}" if announce else f"Top 10 ({window})\n{board}"
 
 
@@ -1027,7 +1051,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             hrs, rm = divmod(mins, 60)
             eta = f"{hrs}h {rm}m" if hrs else f"{rm}m"
             return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{eta} left).", None
-        return f"🪞 Scanning @{sender}'s profile [{used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h]", {"type": "rate_profile", "target": sender}
+        return f"🪞 Stalking @{sender}'s profile. Give me 20sec!\n\n[{used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h]", {"type": "rate_profile", "target": sender}
     if cmd == "auth":
         if not arg or config_col is None or not ADMIN_SECRET:
             return None, None
@@ -1038,7 +1062,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not is_admin(target):
             config_col.update_one({"_id": "bot_config"}, {"$addToSet": {"admins": target, "whitelist": target}}, upsert=True)
             invalidate_config_cache()
-        return f"🪪 {target} enrolled in staff roster.", None
+        return f"🪪 {target} added in staff list.", None
     if maintenance and not is_admin(sender):
         return "🧰 Maintenance mode active—public commands paused.", None
     if cmd == "setqt":
@@ -1068,14 +1092,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n\nhop in & hold turn 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n\nhop in asap & hold turn 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
             return syntax_reply("!limit [@username]", "Checks remaining daily AI credits and bench timer."), None
         used, cd = get_user_ai_usage(target), get_ai_cooldown_remaining(target)
         bench = f" • bench ~{max(1, cd // 60)}m" if cd > 0 else ""
-        return f"📊 {target}: {used}/{ai_limit} AI credits used\n\n({max(0, ai_limit - used)} left, resets 1:30PM IST){bench}", None
+        return f"📊 {target}: {used}/{ai_limit} AI credits used\n({max(0, ai_limit - used)} left, resets 1:30PM IST){bench}", None
     if cmd == "toplw":
         if arg:
             return syntax_reply("!toplw", "Shows the Top 10 yappers from last week."), None
@@ -1087,7 +1111,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "Lemme take a nap 😴", None
         flush_activity_buffer(force=True)
         top_docs = list(members_col.find({"in_gc": {"$ne": False}}).sort("weekly_msgs", -1).limit(10))
-        return ("No weekly yapper recorded yet.", None) if not top_docs else ("📈 Weekly msgs leaderboard\n\n" + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
+        return ("No weekly yapper recorded yet.", None) if not top_docs else ("📈 Weekly msgs count\n\n" + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
     if cmd == "stats":
         if members_col is None:
             return "Lemme take a nap 😴", None
@@ -1099,16 +1123,16 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"Here is {doc['username']}{exited}'s stats 📈\n💌 Messages this week: {doc.get('weekly_msgs', 0)}\nAll time: {doc.get('total_msgs', 0)} msgs 🔥🍟", None
+        return f"Here is {doc['username']}{exited}'s ATX stats (weekly + lifetime)📈💎\n\nMessages this week: {doc.get('weekly_msgs', 0)} ⋮⋮ Overall: {doc.get('total_msgs', 0)} msgs 🔥🍟", None
     if cmd == "sync":
-        return ("Staff only.", None) if not is_admin(sender) else ("🔁 Pulling member list...\n\nThis may take few mins, wait for me!", {"type": "sync_members"})
+        return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
         if not is_admin(sender):
-            return "Staff only.", None
+            return "This command is Staff only 🛡️\n\nBetter report (!report) instead of trying to kick others 🍟", None
         target = parse_single_username(arg) if arg else None
         if not target:
             return syntax_reply("!kick @username", "Staff command to remove a member from the GC."), None
-        return f"🚪 Kicking {target}...\n\nThe action may take a few mins, please wait!", {"type": "kick", "targets": [target]}
+        return f"Trying to remove {target} 🫡\n\nThe action may take a few mins, please wait!", {"type": "kick", "targets": [target]}
     if cmd == "report":
         if reports_col is None:
             return "Security sleeping 😴", None
@@ -1116,9 +1140,9 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if err:
             return err, None
         if target.lower() == sender.lower():
-            return "🪞 Filing on yourself won't move the needle.", None
+            return "Filing report on yourself won't move the needle 🪞", None
         if target.lower() in ("atxbot", "xai"):
-            return "🤖 Self-reporting rejected; I keep my own receipts.", None
+            return "Self-reporting rejected; I keep my own receipts 🤖 ", None
         ok, used, rlim = check_and_consume_report_limit(sender)
         if not ok:
             return f"🛑 Daily report quota full ({rlim}/{rlim}). Resets 5:30 AM IST.", None
@@ -1136,16 +1160,16 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         st_label, st_emoji, _ = REPORT_STATUS_META.get(doc.get("status", "pending"), ("Pending", "⏳", "warn"))
         note = (doc.get("admin_note") or "").strip()
         note_line = f"\n✪ {note}" if note else ""
-        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} 🚪 {note_line}", None
+        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} ⋮⋮ {note_line}", None
     if cmd == "review":
         if not is_admin(sender):
             return "Staff only.", None
         c = get_report_counts()
-        return f"🗂️ Filed reports\n\n{c['total']} total 🚪 {c['solved']} solved 🚪 {c['pending']} open 🚪 {c['taking_action']} active 🚪 {c['useless']} JFF 🚮", None
+        return f"🗂️ Total Filed Reports: {c['total']}\n\nSolved: {c['solved']} 🛡️ Pending: {c['pending']} 🛡️ Taking Action: {c['taking_action']} 🛡️ Useless: {c['useless']}", None
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd in ("help", "h"):
-        return "Commands: !ai, !stats, !hiq (!helpquest), !theme, !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !lbs (!leaderboard),\n\nStaff: !review, !setqt, !sync, !kick", None
+        return "Commands: !ai, !stats, !theme, !hiq (!helpquest), !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !lbs (!leaderboard), !help (!h)\n\n💎 Staff: !review, !setqt, !sync, !kick", None
     if cmd in ("ai", "xai"):
         return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else syntax_reply(f"!{cmd} <question>", "Asks ATXBot a direct AI question (AI credit limit resets 1:30PM IST)."), None
     if cmd == "roast":
@@ -1153,29 +1177,6 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if arg and not target:
             return syntax_reply("!roast [@username]", "Delivers a funny, witty roast of you or a single user."), None
         return ask_gemini(sender, f"Deliver a funny, witty roast of '{target}'."), None
-    SHIP_VIBES = (
-    "Ships passing in the dark 🚢",              
-    "Faintest sigh in the wind 🌬️",           
-    "A fleeting glance across town 👀",       
-    "Unspoken longing 🌙",                  
-    "Soft blush in the margin 🌸",          
-    "Quiet daydream at midnight 💭",        
-    "First note of a love song 🎶",         
-    "Lingering eye contact ✨",             
-    "Sweet tension before a kiss 💋",       
-    "Warm hands on a cold evening 🫶",      
-    "Heartbeats finding their rhythm 💓",   
-    "Shared umbrella in the rain ☔",       
-    "Velvet whispers after dark 🕯️",        
-    "Golden hour devotion 🌅",              
-    "Slow dance in the kitchen 🕺",         
-    "Letters never sent, always felt 💌",   
-    "Gravity pulling two souls 🧲",         
-    "Deep, undeniable affection 🌹",        
-    "Written in the constellations 🌌",     
-    "Timeless, aching romance 💘",          
-    "Forever, in every lifetime ♾️",        
-    )
     if cmd == "ship":
         names = [n.lstrip("@") for n in re.split(r"\s+", arg) if n]
         if len(names) != 2:
@@ -1183,7 +1184,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         a, b = names[0], names[1]
         score = sum(ord(c) * (i + 1) for i, c in enumerate("".join(sorted([a.lower(), b.lower()])))) % 101
         vibe = SHIP_VIBES[0] if score == 0 else SHIP_VIBES[(score - 1) // 5 + 1]
-        return f"😍💌💘💝\n{a} 💞 {b} = {score}%\nVibe: {vibe}", None
+        return f"{a} 💞 {b} = {score}% 😍💌💘💝\n\nThe Vibe: {vibe}", None
     if cmd == "rizz":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1200,96 +1201,92 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 
 
 # ==============================================================================
-# MOBILE-FIRST DARK TELEMETRY STUDIO (TERMINAL TOP, SCROLLBARS HIDDEN)
+# CODER VIBE THEME (MEMBER PORTAL + SEPARATE ADMIN DESK, NO TERMINAL)
 # ==============================================================================
 
-DASHBOARD_HTML = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>XAI Dashboard</title>
-<style>
+CODER_BASE_CSS = r"""
   :root {
-    --bg: #07080e; --rail: #0c0e18; --card: #111422; --card-2: #171b2d;
-    --line: rgba(148, 163, 184, 0.14); --ink: #f1f5ff; --dim: #8b94b3;
-    --violet: #7c3aed; --violet-s: rgba(124, 58, 237, 0.18);
-    --emerald: #10b981; --emerald-s: rgba(16, 185, 129, 0.16);
-    --gold: #eab308; --gold-s: rgba(234, 179, 8, 0.16);
-    --rose: #f43f5e; --rose-s: rgba(244, 63, 94, 0.16);
-    --sky: #38bdf8; --sky-s: rgba(56, 189, 248, 0.16);
+    --bg: #05070c; --rail: #080b14; --card: #0c111d; --card-2: #121929;
+    --line: rgba(0, 245, 212, 0.16); --ink: #e6fffa; --dim: #7b93a8;
+    --neon: #00f5d4; --neon-s: rgba(0, 245, 212, 0.14);
+    --lime: #a3e635; --lime-s: rgba(163, 230, 53, 0.14);
+    --violet: #9d4edd; --violet-s: rgba(157, 78, 221, 0.18);
+    --gold: #facc15; --gold-s: rgba(250, 204, 21, 0.14);
+    --rose: #fb7185; --rose-s: rgba(251, 113, 133, 0.15);
   }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; }
   html, body {
-    background: radial-gradient(circle at 80% 0%, rgba(124, 58, 237, 0.12), transparent 42%), var(--bg);
-    color: var(--ink); font-family: Inter, system-ui, -apple-system, sans-serif;
+    background-color: var(--bg);
+    background-image:
+      linear-gradient(rgba(0, 245, 212, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 245, 212, 0.035) 1px, transparent 1px),
+      radial-gradient(circle at 85% 0%, rgba(157, 78, 221, 0.16), transparent 45%);
+    background-size: 28px 28px, 28px 28px, 100% 100%;
+    color: var(--ink); font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     min-height: 100dvh; overflow-x: clip;
   }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100dvh; }
   .sidebar { background: var(--rail); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; }
   .brand { padding: 4px 10px 14px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
-  .brand-top { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); flex-shrink: 0; }
-  .dot.live { background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
-  .brand-sub { font-size: 0.72rem; color: var(--dim); margin-top: 3px; }
-  .nav-btn { width: 100%; text-align: left; background: transparent; color: var(--dim); border: 1px solid transparent; padding: 10px 12px; border-radius: 10px; font: inherit; font-size: 0.84rem; font-weight: 600; cursor: pointer; min-height: 40px; }
-  .nav-btn:hover { color: var(--ink); background: var(--card); }
-  .nav-btn.active { color: #fff; background: var(--violet); }
+  .brand-top { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; color: var(--neon); letter-spacing: 0.04em; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 12px var(--gold); flex-shrink: 0; }
+  .dot.live { background: var(--lime); box-shadow: 0 0 12px var(--lime); }
+  .brand-sub { font-size: 0.7rem; color: var(--dim); margin-top: 3px; }
+  .nav-btn { width: 100%; text-align: left; background: transparent; color: var(--dim); border: 1px solid transparent; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; min-height: 40px; }
+  .nav-btn:hover { color: var(--neon); background: var(--card); border-color: var(--line); }
+  .nav-btn.active { color: #041012; background: var(--neon); border-color: var(--neon); font-weight: 800; }
   .main { padding: 14px 14px 64px; max-width: 1240px; width: 100%; min-width: 0; margin: 0 auto; }
   @media (min-width: 700px) { .main { padding: 18px 20px 64px; } }
-  input, select { width: 100%; min-width: 0; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
-  @media (min-width: 700px) { input, select { font-size: 0.84rem; min-height: 38px; padding: 8px 12px; } }
-  input:focus, select:focus { border-color: var(--violet); }
-  .field-lbl { display: block; font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+  input, select { width: 100%; min-width: 0; background: #050811; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
+  @media (min-width: 700px) { input, select { font-size: 0.82rem; min-height: 38px; padding: 8px 12px; } }
+  input:focus, select:focus { border-color: var(--neon); box-shadow: 0 0 0 2px rgba(0,245,212,0.14); }
+  .field-lbl { display: block; font-size: 0.66rem; color: var(--neon); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
   .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
-  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; min-width: 0; }
-  .kpi .k { font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px; min-width: 0; position: relative; }
+  .kpi::before { content: ">_"; position: absolute; right: 12px; top: 10px; font-size: 0.72rem; color: rgba(0,245,212,0.28); }
+  .kpi .k { font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.07em; }
   .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
   .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
   @media (min-width: 960px) { .grid-main { grid-template-columns: 1.65fr 1fr; gap: 16px; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 14px; min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; min-width: 0; }
   @media (min-width: 700px) { .card { padding: 16px; } }
   .card-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
-  .card-h h2 { font-size: 0.95rem; font-weight: 700; }
-  .card-h p { font-size: 0.75rem; color: var(--dim); }
+  .card-h h2 { font-size: 0.92rem; font-weight: 700; color: var(--neon); }
+  .card-h p { font-size: 0.73rem; color: var(--dim); }
   .lb-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
   @media (min-width: 640px) { .lb-tools { flex-direction: row; align-items: center; } .lb-tools .q-wrap { flex: 1 1 auto; min-width: 0; } .lb-tools .q-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; } }
-  .btn { background: var(--violet); color: #fff; border: 1px solid var(--violet); padding: 9px 13px; border-radius: 9px; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap; min-height: 40px; }
-  @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.78rem; } }
+  .btn { background: var(--neon); color: #041012; border: 1px solid var(--neon); padding: 9px 13px; border-radius: 8px; font: inherit; font-size: 0.78rem; font-weight: 800; cursor: pointer; white-space: nowrap; min-height: 40px; }
+  @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.76rem; } }
   .btn:hover { filter: brightness(1.08); }
-  .btn-sm { padding: 6px 10px; font-size: 0.74rem; min-height: 34px; }
+  .btn-sm { padding: 6px 10px; font-size: 0.72rem; min-height: 34px; }
   .btn-ghost { background: var(--card-2); color: var(--ink); border-color: var(--line); }
-  .btn-e { background: var(--emerald-s); color: #6ee7b7; border-color: rgba(16,185,129,0.35); }
-  .btn-g { background: var(--gold-s); color: #fde047; border-color: rgba(234,179,8,0.35); }
-  .btn-r { background: var(--rose-s); color: #fda4af; border-color: rgba(244,63,94,0.35); }
-  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.69rem; font-weight: 700; white-space: nowrap; }
-  .tag.v { background: var(--violet-s); color: #c4b5fd; }
-  .tag.e { background: var(--emerald-s); color: #6ee7b7; }
-  .tag.g { background: var(--gold-s); color: #fde047; }
-  .tag.r { background: var(--rose-s); color: #fda4af; }
-  .tag.i { background: var(--sky-s); color: #7dd3fc; }
-  .tag.d { background: var(--card-2); color: var(--dim); }
-
-  .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); border-radius: 10px; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  .btn-e { background: var(--lime-s); color: var(--lime); border-color: rgba(163,230,53,0.4); }
+  .btn-g { background: var(--gold-s); color: var(--gold); border-color: rgba(250,204,21,0.4); }
+  .btn-r { background: var(--rose-s); color: var(--rose); border-color: rgba(251,113,133,0.4); }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.68rem; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
+  .tag.v { background: var(--violet-s); color: #d8b4fe; border-color: rgba(157,78,221,0.35); }
+  .tag.e { background: var(--lime-s); color: var(--lime); border-color: rgba(163,230,53,0.35); }
+  .tag.g { background: var(--gold-s); color: var(--gold); border-color: rgba(250,204,21,0.35); }
+  .tag.r { background: var(--rose-s); color: var(--rose); border-color: rgba(251,113,133,0.35); }
+  .tag.d { background: var(--card-2); color: var(--dim); border-color: var(--line); }
+  .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
   th, td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-  th { background: var(--card-2); color: var(--dim); font-size: 0.68rem; text-transform: uppercase; position: sticky; top: 0; z-index: 2; }
+  th { background: var(--card-2); color: var(--dim); font-size: 0.66rem; text-transform: uppercase; position: sticky; top: 0; z-index: 2; }
   th.sticky-col, td.sticky-col { position: sticky; left: 0; z-index: 3; background: var(--card); border-right: 1px solid var(--line); }
   th.sticky-col { background: var(--card-2); z-index: 4; }
-
   .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .legend { display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; }
+  .legend { display: flex; flex-direction: column; gap: 8px; font-size: 0.8rem; }
   .legend span { display: flex; align-items: center; gap: 8px; }
-  .sw { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
   .cmd-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   @media (min-width: 600px) { .cmd-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); } }
-  .cmd-card { background: var(--card-2); border: 1px solid var(--line); border-radius: 11px; padding: 12px; min-width: 0; }
-  .cmd-card code { color: #c4b5fd; font-weight: 700; word-break: break-word; }
-  .cmd-card.staff code { color: #fde047; }
-  .cmd-card p { color: var(--dim); font-size: 0.78rem; margin-top: 4px; }
+  .cmd-card { background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+  .cmd-card code { color: var(--neon); font-weight: 700; word-break: break-word; }
+  .cmd-card.staff code { color: var(--gold); }
+  .cmd-card p { color: var(--dim); font-size: 0.76rem; margin-top: 4px; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
   .grow { flex: 1 1 170px; min-width: 0; }
   .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -1298,85 +1295,55 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   @media (min-width: 640px) { .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .list-stack { display: flex; flex-direction: column; gap: 7px; }
   .rev-scroll { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
-  .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; font-size: 0.79rem; min-width: 0; }
-
-  .term-card { background: #06070c; border: 1px solid rgba(124, 58, 237, 0.35); border-radius: 14px; padding: 14px; margin-bottom: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.03); }
-  .term-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-  .term-dot { width: 8px; height: 8px; border-radius: 50%; }
-  .log-box { background: #040509; border: 1px solid var(--line); border-radius: 10px; height: 190px; overflow-y: auto; padding: 10px; font-size: 0.74rem; line-height: 1.55; }
-  .log-line { padding: 1px 0; word-break: break-word; }
-  .log-INFO { color: #7dd3fc; }
-  .log-ACT { color: #6ee7b7; }
-  .log-WARN { color: #fde047; }
-  .log-ERR { color: #fda4af; }
-
-  .drawer { position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 90; display: flex; justify-content: flex-end; }
-  .drawer-in { width: 100%; max-width: 440px; height: 100%; background: var(--card); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--violet); color: var(--ink); padding: 10px 14px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; z-index: 120; }
+  .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font-size: 0.78rem; min-width: 0; }
+  .drawer { position: fixed; inset: 0; background: rgba(2,5,10,0.78); z-index: 90; display: flex; justify-content: flex-end; }
+  .drawer-in { width: 100%; max-width: 440px; height: 100%; background: var(--card); border-left: 1px solid var(--neon); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--neon); color: var(--neon); padding: 10px 14px; border-radius: 8px; font-size: 0.78rem; font-weight: 700; z-index: 120; }
   .hidden { display: none !important; }
   @media (max-width: 880px) {
     .layout { grid-template-columns: minmax(0, 1fr); }
     .sidebar { position: sticky; top: 0; z-index: 30; flex-direction: row; align-items: center; overflow-x: auto; -webkit-overflow-scrolling: touch; border-right: none; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 6px; }
     .brand { border-bottom: none; border-right: 1px solid var(--line); margin-bottom: 0; padding: 2px 12px 2px 2px; flex-shrink: 0; }
     .brand-sub { display: none; }
-    .nav-btn { width: auto; flex-shrink: 0; padding: 8px 12px; font-size: 0.8rem; }
+    .nav-btn { width: auto; flex-shrink: 0; padding: 8px 12px; font-size: 0.78rem; }
   }
-</style>
+"""
+
+MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>XAI Dashboard</title>
+<style>""" + CODER_BASE_CSS + r"""</style>
 </head>
 <body>
 <div class="layout">
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-top"><span class="dot" id="led"></span><span>XAI</span></div>
+      <div class="brand-top"><span class="dot live"></span><span>XAI</span></div>
       <div class="brand-sub">ATX Family</div>
     </div>
-    <button class="nav-btn active" type="button" data-view="overview">Overview</button>
-    <button class="nav-btn" type="button" data-view="commands">Commands</button>
-    <button class="nav-btn" type="button" data-view="staff" id="staffNavBtn">Staff Desk</button>
+    <button class="nav-btn active" type="button" data-view="overview">01. Overview</button>
+    <button class="nav-btn" type="button" data-view="commands">02. Commands</button>
   </aside>
   <main class="main">
     <div class="kpi-row">
+      <div class="kpi"><div class="k">Active</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
       <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
-      <div class="kpi"><div class="k">Active in 24h</div><div class="v" id="kAct24" style="color:var(--emerald)">0</div></div>
-      <div class="kpi"><div class="k">Dead from 24h</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
-      <div class="kpi"><div class="k">Removed</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
-    </div>
-
-    <div class="term-card staff-only hidden" id="topTerminal">
-      <div class="card-h" style="margin-bottom:8px">
-        <div>
-          <div class="term-bar">
-            <i class="term-dot" style="background:#f43f5e"></i>
-            <i class="term-dot" style="background:#eab308"></i>
-            <i class="term-dot" style="background:#10b981"></i>
-            <h2 class="mono" style="margin-left:4px">atx@bridge:~$ tail -f client.log</h2>
-          </div>
-          <p class="mono">Live Chat Logs</p>
-        </div>
-        <div class="row">
-          <button class="btn btn-ghost btn-sm" type="button" id="btnCopyLogs">Copy</button>
-          <button class="btn btn-r btn-sm" type="button" id="btnWipeLogs">Clear</button>
-        </div>
-      </div>
-      <div class="row" style="margin-bottom:8px">
-        <button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ALL">ALL</button>
-        <button class="btn btn-e btn-sm lvl-btn" type="button" data-lvl="ACT">ACT</button>
-        <button class="btn btn-g btn-sm lvl-btn" type="button" data-lvl="WARN">WARN</button>
-        <button class="btn btn-r btn-sm lvl-btn" type="button" data-lvl="ERR">ERR</button>
-        <div class="grow"><input id="logQ" placeholder="Grep console..."></div>
-      </div>
-      <div class="log-box mono" id="logBox"></div>
+      <div class="kpi"><div class="k">Inactive/0 Msgs</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
+      <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
     </div>
 
     <section id="view-overview">
       <div class="grid-main">
         <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Weekly Leaderboard</h2><p>Resets Tuesday 5:00PM IST</p></div></div>
+          <div class="card-h"><div><h2>Weekly Leaderboard (Messages)</h2><p>Resets Tuesday 5:00PM IST</p></div></div>
           <div class="lb-tools">
-            <div class="q-wrap"><input id="qSearch" placeholder="Search member..."></div>
+            <div class="q-wrap"><input id="qSearch" placeholder="Search username..."></div>
             <div class="q-actions">
               <select id="qFilter" style="width:136px">
-                <option value="in_gc">In GC</option><option value="active">Active</option>
+                <option value="active">Active</option><option value="in_gc">In GC</option>
                 <option value="inactive">Zero Msg</option><option value="removed">Removed</option><option value="all">All</option>
               </select>
               <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
@@ -1388,11 +1355,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
                 <tr>
                   <th class="sticky-col"># Username</th>
                   <th>Status</th>
-                  <th>Week</th>
-                  <th>Total</th>
-                  <th class="staff-only hidden">Flags</th>
-                  <th>Seen</th>
-                  <th class="staff-only hidden">Action</th>
+                  <th>Weekly</th>
+                  <th>Lifetime</th>
+                  <th>Last Seen</th>
                 </tr>
               </thead>
               <tbody id="rosterBody"></tbody>
@@ -1400,24 +1365,24 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Last Week Top 10</h2><p id="archSub">!toplw snapshot</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button></div>
-          <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No records yet.</span></div></div>
+          <div class="card-h"><div><h2>Last Week Top 10</h2><p id="archSub">Last week's Top 10 yappers</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button></div>
+          <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div></div>
         </div>
       </div>
 
       <div class="grid-main" style="margin-top:14px">
         <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Daily Messages (7D)</h2><p>Logged GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
+          <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>Logged GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
           <svg id="lineChart" viewBox="0 0 600 210" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
         </div>
         <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>GC Pulse (24h)</h2><p>Active vs dead status</p></div><span class="tag e" id="pulseTag">0% live</span></div>
+          <div class="card-h"><div><h2>GC Chart (24h)</h2><p>Active vs Inactive</p></div><span class="tag e" id="pulseTag">0% Active</span></div>
           <div class="donut-wrap">
             <svg id="donutChart" width="132" height="132" viewBox="0 0 140 140" style="flex-shrink:0"></svg>
             <div class="legend">
-              <span><i class="sw" style="background:var(--emerald)"></i>Active in 24h: <b id="legAct">0</b></span>
-              <span><i class="sw" style="background:var(--gold)"></i>Dead from 24h: <b id="legDead">0</b></span>
-              <span><i class="sw" style="background:var(--rose)"></i>Removed: <b id="legOut">0</b></span>
+              <span><i class="sw" style="background:var(--lime)"></i><b id="legAct">0</b>: Active</span>
+              <span><i class="sw" style="background:var(--gold)"></i><b id="legDead">0</b>: Inactive</span>
+              <span><i class="sw" style="background:var(--rose)"></i><b id="legOut">0</b>: Removed/Left</span>
             </div>
           </div>
         </div>
@@ -1426,12 +1391,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     <section id="view-commands" class="hidden">
       <div class="card">
-        <div class="card-h"><div><h2>Commands</h2><p>Prefix with ! or ping @ATXBot</p></div></div>
+        <div class="card-h"><div><h2>Commands</h2><p>Use commands with ! or ping @ATXBot / @xai</p></div></div>
         <div class="cmd-grid">
-          <div class="cmd-card"><code>!help / !h</code><p>Shows the command list inside GC.</p></div>
-          <div class="cmd-card"><code>!hiq / !helpquest</code><p>Creates today's daily quest lobby and resigns turn 1.</p></div>
+          <div class="cmd-card"><code>!help / !h</code><p>Shows the full command list inside GC.</p></div>
+          <div class="cmd-card"><code>!hiq / !helpquest</code><p>Creates today's daily quest games and resigns.</p></div>
           <div class="cmd-card"><code>!theme</code><p>Rates your profile aesthetic (2 / 6h).</p></div>
-          <div class="cmd-card"><code>!toplw</code><p>Prints previous week's Top 10.</p></div>
+          <div class="cmd-card"><code>!toplw</code><p>Shows previous week's Top 10.</p></div>
           <div class="cmd-card"><code>!report @user reason:&lt;txt&gt;</code><p>Files a report ID like C-23151 (3 / day).</p></div>
           <div class="cmd-card"><code>!myreport &lt;id&gt;</code><p>Checks report status and staff note.</p></div>
           <div class="cmd-card"><code>!leaderboard / !lbs</code><p>Current week Top 10.</p></div>
@@ -1439,76 +1404,179 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="cmd-card"><code>!ai / !xai &lt;prompt&gt;</code><p>Direct AI chat (resets 1:30 PM IST).</p></div>
           <div class="cmd-card"><code>!limit [@user]</code><p>AI quota and bench timer.</p></div>
           <div class="cmd-card"><code>!roast / !ship / !rizz [@user]</code><p>Roast, ship score, and flirt line for one user.</p></div>
-          <div class="cmd-card staff"><code>!setqt &lt;game&gt; &lt;1-5&gt; [minP] [nogc]</code><p>Staff: sets or clears today's quest.</p></div>
-          <div class="cmd-card staff"><code>!review</code><p>Staff: report docket counts.</p></div>
-          <div class="cmd-card staff"><code>!sync / !kick</code><p>Staff: members sync &amp; member kick.</p></div>
         </div>
       </div>
     </section>
+  </main>
+</div>
+<div class="toast hidden" id="toast"></div>
+<script>
+(function() {
+  const S = { data: { members: [], last_week_top10: null, daily_7d: [] } };
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
+  function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2400); }
+  function showView(name) {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    document.getElementById('view-overview').classList.toggle('hidden', name !== 'overview');
+    document.getElementById('view-commands').classList.toggle('hidden', name !== 'commands');
+  }
+  function drawLineChart(series) {
+    const svg = document.getElementById('lineChart');
+    const vals = (series || []).map(x => Number(x.msgs || 0));
+    const labels = (series || []).map(x => x.label || '');
+    document.getElementById('total7dTag').textContent = vals.reduce((a, b) => a + b, 0) + ' msgs';
+    if (!vals.length) { svg.innerHTML = ''; return; }
+    const maxV = Math.max(1, ...vals), padL = 36, padR = 16, padT = 16, padB = 34, W = 600, H = 210;
+    const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]);
+    const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+    const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z';
+    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00f5d4" stop-opacity="0.35"/><stop offset="100%" stop-color="#00f5d4" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(0,245,212,0.22)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#00f5d4" stroke-width="2.5"/>' + pts.map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#a3e635"/><text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#7b93a8" font-size="11" text-anchor="middle">' + esc(p[3]) + '</text>').join('');
+  }
+  function drawDonut(act24, dead24, outCnt) {
+    const svg = document.getElementById('donutChart');
+    const total = Math.max(1, act24 + dead24 + outCnt);
+    document.getElementById('pulseTag').textContent = Math.round((act24 / Math.max(1, act24 + dead24)) * 100) + '% live';
+    document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt;
+    const r = 50, c = 2 * Math.PI * r, segs = [[act24, '#a3e635'], [dead24, '#facc15'], [outCnt, '#fb7185']];
+    let offset = 0;
+    svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(123,147,168,0.16)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#e6fffa" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>';
+  }
+  function paintRoster() {
+    const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
+    const rows = (S.data.members || []).filter(m => {
+      if (q && m.username.toLowerCase().indexOf(q) === -1) return false;
+      const inGc = m.in_gc !== false;
+      if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0;
+      if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc;
+      return true;
+    });
+    document.getElementById('rosterBody').innerHTML = rows.map((m, i) => {
+      const inGc = m.in_gc !== false;
+      return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td></tr>';
+    }).join('');
+  }
+  function paintArchive() {
+    const snap = S.data.last_week_top10, entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : [];
+    document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : '!toplw snapshot';
+    document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--gold)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div>';
+  }
+  async function syncAll() {
+    try {
+      const r = await fetch('/api/dashboard');
+      if (!r.ok) throw new Error('HTTP');
+      const d = await r.json(); S.data = d;
+      const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), outCnt = mems.length - inGc.length;
+      const cutoff = Date.now() / 1000 - 86400, act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
+      document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24;
+      document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = outCnt;
+      drawLineChart(d.daily_7d || []); drawDonut(act24, inGc.length - act24, outCnt); paintRoster(); paintArchive();
+    } catch { toast('Sync failed'); }
+  }
+  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+  document.getElementById('btnRefresh').addEventListener('click', syncAll);
+  document.getElementById('qSearch').addEventListener('input', paintRoster);
+  document.getElementById('qFilter').addEventListener('change', paintRoster);
+  document.getElementById('btnCopyArch').addEventListener('click', () => {
+    const entries = (S.data.last_week_top10 && S.data.last_week_top10.entries) ? S.data.last_week_top10.entries : [];
+    if (!entries.length) return toast('Empty');
+    navigator.clipboard.writeText(entries.map((e, i) => (i + 1) + '. ' + e.username + ' (' + e.weekly_msgs + ')').join(' • ')).then(() => toast('Copied'));
+  });
+  syncAll(); setInterval(syncAll, 15000);
+})();
+</script>
+</body>
+</html>
+"""
 
-    <section id="view-staff" class="hidden">
-      <div class="card" id="authBox" style="max-width:440px;margin:16px auto">
-        <div class="card-h"><div><h2>Staff Gate</h2><p>Enter admin passcode</p></div></div>
-        <div class="row"><div class="grow"><input type="password" id="passIn" placeholder="Admin passcode"></div><button class="btn" type="button" id="btnUnlock">Unlock</button></div>
+ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>XAI | Admin dashboard</title>
+<style>""" + CODER_BASE_CSS + r"""</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-top"><span class="dot" id="led"></span><span>XAI</span></div>
+      <div class="brand-sub">Restricted Control</div>
+    </div>
+    <button class="nav-btn active" type="button" data-view="ops">01. Operations</button>
+    <button class="nav-btn" type="button" data-view="roster">02. Roster</button>
+    <button class="nav-btn" type="button" data-view="commands">03. Staff Cmds</button>
+  </aside>
+  <main class="main">
+    <div class="card" id="authBox" style="max-width:440px;margin:28px auto">
+      <div class="card-h"><div><h2>sudo auth</h2><p>Admin passcode required</p></div></div>
+      <div class="row"><div class="grow"><input type="password" id="passIn" placeholder="X-Admin-Secret"></div><button class="btn" type="button" id="btnUnlock">Unlock</button></div>
+    </div>
+
+    <div id="adminApp" class="hidden">
+      <div class="kpi-row">
+        <div class="kpi"><div class="k">Active</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
+        <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
+        <div class="kpi"><div class="k">Inactive</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
+        <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
       </div>
-      <div id="staffBody" class="hidden">
+
+      <section id="view-ops">
         <div class="card">
-          <div class="card-h"><div><h2>Bridge Dispatch</h2><p id="bridgeMeta">Standby</p></div><div class="row"><span class="tag d" id="hostTag">Offline</span><button class="btn btn-ghost btn-sm" type="button" id="btnLock">Lock</button></div></div>
+          <div class="card-h"><div><h2>Connecting Plato</h2><p id="bridgeMeta">Standby</p></div><div class="row"><span class="tag d" id="hostTag">Offline</span><button class="btn btn-ghost btn-sm" type="button" id="btnLock">Forgot Me</button></div></div>
           <div id="qBar" class="tag v hidden" style="margin-bottom:10px"></div>
           <div class="grid-2">
-            <button class="btn btn-ghost" type="button" id="actSync">Sync Members</button>
-            <button class="btn btn-r" type="button" id="actResetWk">Reset Weekly</button>
+            <button class="btn btn-ghost" type="button" id="actSync">Sync Members List</button>
+            <button class="btn btn-r" type="button" id="actResetWk">Reset Weekly Counter</button>
           </div>
         </div>
 
         <div class="grid-2">
           <div class="card" style="margin-bottom:0">
             <div class="card-h"><div><h2>Broadcast</h2><p>Send announcement to GC</p></div></div>
-            <label class="field-lbl" for="annIn">Message</label>
-            <div class="row">
-              <div class="grow"><input id="annIn" placeholder="Announce in GC as ATXBot..."></div>
-              <button class="btn" type="button" id="btnAnn">Send</button>
-            </div>
+            <label class="field-lbl" for="annIn">Payload</label>
+            <div class="row"><div class="grow"><input id="annIn" placeholder="Announce in GC as ATXBot..."></div><button class="btn" type="button" id="btnAnn">Send</button></div>
           </div>
           <div class="card" style="margin-bottom:0">
             <div class="card-h"><div><h2>Daily Quest</h2><p id="qStat">No quest is set yet!</p></div></div>
             <div class="grid-4" style="margin-bottom:8px">
               <div><label class="field-lbl" for="qGame">Game</label><input id="qGame" placeholder="Game"></div>
-              <div><label class="field-lbl" for="qGc">Scope</label><select id="qGc"><option value="gc">In GC</option><option value="nogc">Outside</option></select></div>
-              <div><label class="field-lbl" for="qCnt">Games</label><input id="qCnt" type="number" value="2" min="1" max="5"></div>
-              <div><label class="field-lbl" for="qMin">Min P</label><input id="qMin" type="number" placeholder="Min P"></div>
+              <div><label class="field-lbl" for="qGc">Scope</label><select id="qGc"><option value="gc">In GC</option><option value="nogc">Not in GC</option></select></div>
+              <div><label class="field-lbl" for="qCnt">No. of Games</label><input id="qCnt" type="number" value="2" min="1" max="5"></div>
+              <div><label class="field-lbl" for="qMin">Min P</label><input id="qMin" type="number" placeholder="Min Players"></div>
             </div>
             <div class="row"><button class="btn" type="button" id="btnSaveQ">Save Quest</button><button class="btn btn-r" type="button" id="btnClearQ">Clear</button></div>
           </div>
         </div>
 
         <div class="card" style="margin-top:14px">
-          <div class="card-h"><div><h2>ID change</h2><p>Merge existing DB records into new username and delete previous record</p></div></div>
+          <div class="card-h"><div><h2>Plato ID change</h2><p>Merge existing records into new username and delete previous record</p></div></div>
           <div class="row">
             <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Existing old handle..."></div>
             <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="Existing new handle..."></div>
-            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnMergeUser">Merge</button></div>
+            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnMergeUser">Merge Now</button></div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-h"><div><h2>Limits &amp; Mode</h2><p>Runtime quotas &amp; maintenance toggle</p></div></div>
           <div class="grid-4" style="margin-bottom:10px">
-            <div><label class="field-lbl" for="lAi">AI / Day</label><input id="lAi" type="number" placeholder="AI/d"></div>
-            <div><label class="field-lbl" for="lQ">Quests / Day</label><input id="lQ" type="number" placeholder="Q/d"></div>
-            <div><label class="field-lbl" for="lCd">Cooldown (s)</label><input id="lCd" type="number" placeholder="CD s"></div>
-            <div><label class="field-lbl" for="lR">Reports / Day</label><input id="lR" type="number" placeholder="R/d"></div>
+            <div><label class="field-lbl" for="lAi">AI / Day</label><input id="lAi" type="number"></div>
+            <div><label class="field-lbl" for="lQ">Quests / Day</label><input id="lQ" type="number"></div>
+            <div><label class="field-lbl" for="lCd">Cooldown (s)</label><input id="lCd" type="number"></div>
+            <div><label class="field-lbl" for="lR">Reports / Day</label><input id="lR" type="number"></div>
           </div>
           <div class="row">
-            <div class="grow"><label class="field-lbl" for="lMaint">Bot Mode</label><select id="lMaint"><option value="false">Live</option><option value="true">Maintenance</option></select></div>
-            <div style="align-self:flex-end"><button class="btn" type="button" id="btnSaveCfg">Apply</button></div>
+            <div class="grow"><label class="field-lbl" for="lMaint">Bot Mode</label><select id="lMaint"><option value="false">Active</option><option value="true">Maintenance</option></select></div>
+            <div style="align-self:flex-end"><button class="btn" type="button" id="btnSaveCfg">Save Changes</button></div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-h"><div><h2>Reset Quotas</h2><p>Clear daily or 6h counters</p></div></div>
           <div class="row">
-            <div class="grow"><label class="field-lbl" for="rstUser">Handle</label><input id="rstUser" placeholder="Username (leave blank for selecting all users)"></div>
+            <div class="grow"><label class="field-lbl" for="rstUser">Handle</label><input id="rstUser" placeholder="Blank = all users"></div>
             <div class="grow"><label class="field-lbl" for="rstKind">Quota Type</label><select id="rstKind"><option value="all">All</option><option value="rateprofile">Theme (6h)</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option></select></div>
             <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnRst">Reset</button></div>
           </div>
@@ -1524,139 +1592,162 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div class="list-stack" id="rptList"></div>
           </div>
         </div>
+      </section>
 
-        <div class="card" style="margin-top:14px">
-          <div class="card-h"><div><h2>Admins &amp; Whitelist</h2><p>Manage staff &amp; kick-shielded handles</p></div></div>
+      <section id="view-roster" class="hidden">
+        <div class="card">
+          <div class="card-h"><div><h2>Member Roster</h2><p>Moderation &amp; kick controls</p></div></div>
+          <div class="lb-tools">
+            <div class="q-wrap"><input id="qSearch" placeholder="grep username..."></div>
+            <div class="q-actions">
+              <select id="qFilter" style="width:136px"><option value="in_gc">In GC</option><option value="active">Active</option><option value="inactive">Zero Msg</option><option value="removed">Removed</option><option value="all">All</option></select>
+              <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Sync</button>
+            </div>
+          </div>
+          <div class="tbl-wrap"><table><thead><tr><th class="sticky-col"># Username</th><th>Status</th><th>Week</th><th>Total</th><th>Flags</th><th>Seen</th><th>Action</th></tr></thead><tbody id="rosterBody"></tbody></table></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><div><h2>Admins &amp; Whitelist</h2><p>Manage staff &amp; kick-shielded users</p></div></div>
           <div class="row" style="margin-bottom:12px">
             <div class="grow"><label class="field-lbl" for="roleIn">Username</label><input id="roleIn" placeholder="Username"></div>
             <div class="row" style="align-self:flex-end"><button class="btn" type="button" id="btnAddAdm">+ Admin</button><button class="btn btn-e" type="button" id="btnAddWl">+ Whitelist</button></div>
           </div>
           <div class="grid-2">
-            <div>
-              <div class="field-lbl">Admins</div>
-              <div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Admin</th><th>Action</th></tr></thead><tbody id="admRows"></tbody></table></div>
-            </div>
-            <div>
-              <div class="field-lbl">Whitelisted</div>
-              <div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Shielded</th><th>Action</th></tr></thead><tbody id="wlRows"></tbody></table></div>
-            </div>
+            <div><div class="field-lbl">Admins</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Admin</th><th>Action</th></tr></thead><tbody id="admRows"></tbody></table></div></div>
+            <div><div class="field-lbl">Whitelisted</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Shielded</th><th>Action</th></tr></thead><tbody id="wlRows"></tbody></table></div></div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section id="view-commands" class="hidden">
+        <div class="card">
+          <div class="card-h"><div><h2>Staff Commands</h2></div></div>
+          <div class="cmd-grid">
+            <div class="cmd-card staff"><code>!setqt &lt;game&gt; &lt;1-5&gt; [minP] [nogc]</code><p>Sets or clears today's quest.</p></div>
+            <div class="cmd-card staff"><code>!review</code><p>Tracks total filed reports.</p></div>
+            <div class="cmd-card staff"><code>!sync</code><p>Syncs GC members list.</p></div>
+            <div class="cmd-card staff"><code>!kick @user</code><p>Removes a member from the GC.</p></div>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
 </div>
-<div class="drawer hidden" id="drawer"><div class="drawer-in"><div class="card-h"><h2 class="mono" id="dId">C-0</h2><button class="btn btn-ghost btn-sm" type="button" id="btnCloseDr">Close</button></div><p class="mono" style="color:var(--dim);font-size:0.78rem" id="dMeta"></p><div class="item-row" id="dReason" style="word-break:break-word"></div><input id="dNote" placeholder="Resolution note..."><div class="grid-2"><button class="btn btn-g btn-sm" type="button" data-rpt="taking_action">Acting</button><button class="btn btn-e btn-sm" type="button" data-rpt="solved">Solved</button><button class="btn btn-ghost btn-sm" type="button" data-rpt="pending">Pending</button><button class="btn btn-r btn-sm" type="button" data-rpt="useless">Fun</button></div><div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn btn-r btn-sm" type="button" id="btnDrKick">Kick Target</button><button class="btn btn-ghost btn-sm" type="button" id="btnDrDel">Delete</button></div></div></div>
+<div class="drawer hidden" id="drawer"><div class="drawer-in"><div class="card-h"><h2 id="dId">C-0</h2><button class="btn btn-ghost btn-sm" type="button" id="btnCloseDr">Close</button></div><p style="color:var(--dim);font-size:0.76rem" id="dMeta"></p><div class="item-row" id="dReason" style="word-break:break-word"></div><input id="dNote" placeholder="Resolution note..."><div class="grid-2"><button class="btn btn-g btn-sm" type="button" data-rpt="taking_action">Taking Action</button><button class="btn btn-e btn-sm" type="button" data-rpt="solved">Solved</button><button class="btn btn-ghost btn-sm" type="button" data-rpt="pending">Pending</button><button class="btn btn-r btn-sm" type="button" data-rpt="useless">Useless</button></div><div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn btn-r btn-sm" type="button" id="btnDrKick">Kick Target</button><button class="btn btn-ghost btn-sm" type="button" id="btnDrDel">Delete</button></div></div></div>
 <div class="toast hidden" id="toast"></div>
 <script>
 (function() {
-  const S = { data: { members: [], admins: [], whitelist: [], daily_7d: [], is_admin: false }, logs: [], lastId: 0, lvl: 'ALL', rpts: [], activeRpt: null, revs: [], view: 'overview' };
-  const getKey = () => localStorage.getItem('atx_studio_key') || '';
+  const S = { data: { members: [], admins: [], whitelist: [] }, rpts: [], activeRpt: null };
+  const getKey = () => localStorage.getItem('xai_root_key') || '';
   const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Admin-Secret': getKey() });
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
-  function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2600); }
-  function showView(name) { S.view = name; document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name)); document.getElementById('view-overview').classList.toggle('hidden', name !== 'overview'); document.getElementById('view-commands').classList.toggle('hidden', name !== 'commands'); document.getElementById('view-staff').classList.toggle('hidden', name !== 'staff'); if (name === 'staff' && S.data.is_admin) { loadReports(); loadReviews(); pollLogs(); } }
-  function setAuth(ok) { document.getElementById('authBox').classList.toggle('hidden', ok); document.getElementById('staffBody').classList.toggle('hidden', !ok); document.getElementById('topTerminal').classList.toggle('hidden', !ok); document.getElementById('staffNavBtn').textContent = ok ? 'Staff Desk [ON]' : 'Staff Desk'; document.querySelectorAll('.staff-only').forEach(e => e.classList.toggle('hidden', !ok)); }
-  async function unlock() { const v = document.getElementById('passIn').value.trim(); if (!v) return toast('Enter passcode'); try { const r = await fetch('/api/admin/verify', { method: 'POST', headers: { 'X-Admin-Secret': v } }); if (!r.ok) return toast('Invalid passcode'); localStorage.setItem('atx_studio_key', v); document.getElementById('passIn').value = ''; setAuth(true); toast('Staff Desk unlocked'); await syncAll(); } catch { toast('Network error'); } }
-  function lock() { localStorage.removeItem('atx_studio_key'); setAuth(false); showView('overview'); syncAll(); }
-  function drawLineChart(series) { const svg = document.getElementById('lineChart'); const vals = (series || []).map(x => Number(x.msgs || 0)); const labels = (series || []).map(x => x.label || ''); const total = vals.reduce((a, b) => a + b, 0); document.getElementById('total7dTag').textContent = total + ' msgs'; if (!vals.length) { svg.innerHTML = ''; return; } const maxV = Math.max(1, ...vals); const padL = 36, padR = 16, padT = 16, padB = 34, W = 600, H = 210; const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]); const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '); const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z'; svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7c3aed" stop-opacity="0.45"/><stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(148,163,184,0.2)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#a78bfa" stroke-width="2.5"/>' + pts.map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#10b981"/><text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#8b94b3" font-size="11" text-anchor="middle">' + esc(p[3]) + '</text>').join(''); }
-  function drawDonut(act24, dead24, outCnt) { const svg = document.getElementById('donutChart'); const total = Math.max(1, act24 + dead24 + outCnt); const pctLive = Math.round((act24 / Math.max(1, act24 + dead24)) * 100); document.getElementById('pulseTag').textContent = pctLive + '% live'; document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt; const r = 50, c = 2 * Math.PI * r; const segs = [[act24, '#10b981'], [dead24, '#eab308'], [outCnt, '#f43f5e']]; let offset = 0; svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#f1f5ff" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>'; }
-  async function syncAll() { try { const r = await fetch('/api/dashboard', { headers: hdrs() }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); S.data = d; setAuth(Boolean(d.is_admin)); document.getElementById('led').classList.toggle('live', Boolean(d.host_online)); const mems = d.members || []; const inGc = mems.filter(m => m.in_gc !== false); const outCnt = mems.length - inGc.length; const cutoff = Date.now() / 1000 - 86400; const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length; const dead24 = inGc.length - act24; document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24; document.getElementById('kDead24').textContent = dead24; document.getElementById('kOut').textContent = outCnt; drawLineChart(d.daily_7d || []); drawDonut(act24, dead24, outCnt); paintRoster(); paintArchive(); if (d.is_admin) { document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby'; document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd'); document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0); const qb = document.getElementById('qBar'); if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden'); document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'No quest is set yet!'; document.getElementById('lAi').value = d.daily_ai_limit != null ? d.daily_ai_limit : 40; document.getElementById('lQ').value = d.daily_quest_user_limit != null ? d.daily_quest_user_limit : 3; document.getElementById('lCd').value = d.quest_global_cooldown_sec != null ? d.quest_global_cooldown_sec : 90; document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3; document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode)); paintRoleTables(); if (S.view === 'staff') { loadReports(); loadReviews(); pollLogs(); } } } catch { toast('Sync error'); } }
-  function paintRoster() { const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(); const f = document.getElementById('qFilter').value; const isAdm = Boolean(S.data.is_admin); const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; }); document.getElementById('rosterBody').innerHTML = rows.map((m, i) => { const inGc = m.in_gc !== false; const extra = isAdm ? '<td>' + (m.spam_warnings || 0) + '</td>' : ''; const kick = isAdm ? '<td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td>' : ''; return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col mono">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td>' + extra + '<td class="mono" style="color:var(--dim)">' + ago(m.last_seen) + '</td>' + kick + '</tr>'; }).join(''); }
-  function paintArchive() { const snap = S.data.last_week_top10; const entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : []; document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : '!toplw snapshot'; document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--gold)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records yet.</span></div>'; }
-  function paintRoleTables() {
-    document.getElementById('admRows').innerHTML = (S.data.admins || []).map(u => '<tr><td class="mono">' + esc(u) + '</td><td><button class="btn btn-r btn-sm" type="button" data-rm-adm="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
-    document.getElementById('wlRows').innerHTML = (S.data.whitelist || []).map(u => '<tr><td class="mono">' + esc(u) + '</td><td><button class="btn btn-ghost btn-sm" type="button" data-rm-wl="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
+  function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2400); }
+  function setAuth(ok) { document.getElementById('authBox').classList.toggle('hidden', ok); document.getElementById('adminApp').classList.toggle('hidden', !ok); }
+  function showView(name) {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    document.getElementById('view-ops').classList.toggle('hidden', name !== 'ops');
+    document.getElementById('view-roster').classList.toggle('hidden', name !== 'roster');
+    document.getElementById('view-commands').classList.toggle('hidden', name !== 'commands');
   }
-  async function runAct(type, extra) { const r = await fetch('/api/admin/action', { method: 'POST', headers: hdrs(), body: JSON.stringify(Object.assign({ type }, extra || {})) }); const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAll(); }
+  async function unlock() {
+    const v = document.getElementById('passIn').value.trim(); if (!v) return toast('Enter passcode');
+    const r = await fetch('/api/admin/verify', { method: 'POST', headers: { 'X-Admin-Secret': v } });
+    if (!r.ok) return toast('Invalid passcode');
+    localStorage.setItem('xai_root_key', v); document.getElementById('passIn').value = ''; setAuth(true); await syncAdmin();
+  }
+  function lock() { localStorage.removeItem('xai_root_key'); setAuth(false); }
+  async function syncAdmin() {
+    if (!getKey()) return setAuth(false);
+    const r = await fetch('/api/admin/desk', { headers: hdrs() });
+    if (r.status === 401) { lock(); return; }
+    if (!r.ok) return toast('Desk sync failed');
+    const d = await r.json(); S.data = d; setAuth(true);
+    document.getElementById('led').classList.toggle('live', Boolean(d.host_online));
+    document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby';
+    document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd');
+    document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0);
+    const qb = document.getElementById('qBar');
+    if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden');
+    const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), cutoff = Date.now() / 1000 - 86400;
+    const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
+    document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24;
+    document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = mems.length - inGc.length;
+    document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'No quest is set yet!';
+    document.getElementById('lAi').value = d.daily_ai_limit != null ? d.daily_ai_limit : 40;
+    document.getElementById('lQ').value = d.daily_quest_user_limit != null ? d.daily_quest_user_limit : 3;
+    document.getElementById('lCd').value = d.quest_global_cooldown_sec != null ? d.quest_global_cooldown_sec : 90;
+    document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3;
+    document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode));
+    paintRoster(); paintRoleTables(); loadReviews(); loadReports();
+  }
+  function paintRoster() {
+    const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
+    const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; });
+    document.getElementById('rosterBody').innerHTML = rows.map((m, i) => { const inGc = m.in_gc !== false; return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td>' + (m.spam_warnings || 0) + '</td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td><td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td></tr>'; }).join('');
+  }
+  function paintRoleTables() {
+    document.getElementById('admRows').innerHTML = (S.data.admins || []).map(u => '<tr><td>' + esc(u) + '</td><td><button class="btn btn-r btn-sm" type="button" data-rm-adm="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
+    document.getElementById('wlRows').innerHTML = (S.data.whitelist || []).map(u => '<tr><td>' + esc(u) + '</td><td><button class="btn btn-ghost btn-sm" type="button" data-rm-wl="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
+  }
+  async function runAct(type, extra) { const r = await fetch('/api/admin/action', { method: 'POST', headers: hdrs(), body: JSON.stringify(Object.assign({ type }, extra || {})) }); const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAdmin(); }
   function kickUser(u) { if (confirm('Kick ' + u + '?')) runAct('kick', { target: u }); }
   async function loadReviews() {
-    if (!S.data.is_admin) return;
-    const r = await fetch('/api/admin/reviews', { headers: hdrs() });
-    if (!r.ok) return;
-    const now = Date.now() / 1000;
-    const d = await r.json();
-    S.revs = (d.reviews || []).filter(x => (x.strikes || 0) > 0 || (x.spam_warnings || 0) > 0 || (x.ai_cooldown_until || 0) > now);
-    const shown = S.revs.slice(0, 4);
-    document.getElementById('revMeta').textContent = S.revs.length + ' active (showing ' + shown.length + ')';
-    document.getElementById('revList').innerHTML = shown.length
-      ? shown.map(x =>
-          '<div class="item-row"><span><b>' + esc(x.username) + '</b> <span class="tag v">S:' + (x.strikes || 0) + ' F:' + (x.spam_warnings || 0) + '</span></span>'
-          + '<span class="row">'
-          + '<button class="btn btn-e btn-sm" type="button" data-bcast-u="' + esc(x.username) + '">Broadcast</button>'
-          + '<button class="btn btn-ghost btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="clear_cooldown">Unbench</button>'
-          + '<button class="btn btn-r btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="kick">Kick</button>'
-          + '<button class="btn btn-ghost btn-sm" type="button" data-del-rev="' + esc(x.username) + '">Delete</button>'
-          + '</span></div>'
-        ).join('')
-      : '<div class="item-row"><span style="color:var(--dim)">Queue clear.</span></div>';
+    const r = await fetch('/api/admin/reviews', { headers: hdrs() }); if (!r.ok) return;
+    const now = Date.now() / 1000, d = await r.json();
+    const all = (d.reviews || []).filter(x => (x.strikes || 0) > 0 || (x.spam_warnings || 0) > 0 || (x.ai_cooldown_until || 0) > now);
+    const shown = all.slice(0, 4);
+    document.getElementById('revMeta').textContent = all.length + ' active (showing ' + shown.length + ')';
+    document.getElementById('revList').innerHTML = shown.length ? shown.map(x => '<div class="item-row"><span><b>' + esc(x.username) + '</b> <span class="tag v">S:' + (x.strikes || 0) + ' F:' + (x.spam_warnings || 0) + '</span></span><span class="row"><button class="btn btn-e btn-sm" type="button" data-bcast-u="' + esc(x.username) + '">Broadcast</button><button class="btn btn-ghost btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="clear_cooldown">Unbench</button><button class="btn btn-r btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="kick">Kick</button><button class="btn btn-ghost btn-sm" type="button" data-del-rev="' + esc(x.username) + '">Delete</button></span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">Queue clear.</span></div>';
   }
-  async function loadReports() { if (!S.data.is_admin) return; const r = await fetch('/api/admin/reports', { headers: hdrs() }); if (!r.ok) return; const d = await r.json(); S.rpts = d.reports || []; document.getElementById('rptMeta').textContent = (d.counts ? d.counts.total : 0) + ' total / ' + (d.counts ? d.counts.pending : 0) + ' pending'; paintReports(); }
-  function paintReports() { const f = document.getElementById('rptFilter').value; const list = S.rpts.filter(r => f === 'all' || r.status === f); document.getElementById('rptList').innerHTML = list.length ? list.map(r => '<div class="item-row" style="cursor:pointer" data-open-rpt="' + esc(r.report_id) + '"><span><span class="tag v">' + esc(r.report_id) + '</span> ' + esc(r.reported_against) + '</span><span class="tag ' + (r.status === 'solved' ? 'e' : r.status === 'pending' ? 'r' : 'g') + '">' + esc(r.status) + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No reports.</span></div>'; }
+  async function loadReports() { const r = await fetch('/api/admin/reports', { headers: hdrs() }); if (!r.ok) return; const d = await r.json(); S.rpts = d.reports || []; document.getElementById('rptMeta').textContent = (d.counts ? d.counts.total : 0) + ' total / ' + (d.counts ? d.counts.pending : 0) + ' pending'; paintReports(); }
+  function paintReports() { const f = document.getElementById('rptFilter').value, list = S.rpts.filter(r => f === 'all' || r.status === f); document.getElementById('rptList').innerHTML = list.length ? list.map(r => '<div class="item-row" style="cursor:pointer" data-open-rpt="' + esc(r.report_id) + '"><span><span class="tag v">' + esc(r.report_id) + '</span> ' + esc(r.reported_against) + '</span><span class="tag ' + (r.status === 'solved' ? 'e' : r.status === 'pending' ? 'r' : 'g') + '">' + esc(r.status) + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No reports.</span></div>'; }
   function openDrawer(id) { const r = S.rpts.find(x => x.report_id === id); if (!r) return; S.activeRpt = r; document.getElementById('dId').textContent = r.report_id; document.getElementById('dMeta').textContent = 'vs @' + r.reported_against + ' • by @' + r.reported_by + ' • ' + ago(r.created_at); document.getElementById('dReason').textContent = r.reason; document.getElementById('dNote').value = r.admin_note || ''; document.getElementById('drawer').classList.remove('hidden'); }
   function closeDrawer() { document.getElementById('drawer').classList.add('hidden'); S.activeRpt = null; }
-  async function pollLogs() { if (!S.data.is_admin) return; const r = await fetch('/api/admin/logs?since_id=' + S.lastId, { headers: hdrs() }); if (!r.ok) return; const d = await r.json(); if (d.logs && d.logs.length) { d.logs.forEach(x => { S.logs.push(x); if (x.id > S.lastId) S.lastId = x.id; }); paintLogs(); } }
-  function paintLogs() { const q = (document.getElementById('logQ').value || '').toLowerCase().trim(); const list = S.logs.filter(x => (S.lvl === 'ALL' || x.level === S.lvl) && (!q || x.msg.toLowerCase().indexOf(q) !== -1)); const box = document.getElementById('logBox'); box.innerHTML = list.map(x => { const lvl = (x.level || 'INFO').toUpperCase(); const cls = lvl === 'ERR' ? 'log-ERR' : lvl === 'WARN' ? 'log-WARN' : lvl === 'ACT' ? 'log-ACT' : 'log-INFO'; return '<div class="log-line ' + cls + '"><span style="color:var(--dim)">' + esc(x.ts) + '</span> <b>[' + esc(lvl) + ']</b> ' + esc(x.msg) + '</div>'; }).join(''); box.scrollTop = box.scrollHeight; }
-  function bind() {
-    document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
-    document.getElementById('btnRefresh').addEventListener('click', syncAll);
-    document.getElementById('btnCopyArch').addEventListener('click', () => { const entries = (S.data.last_week_top10 && S.data.last_week_top10.entries) ? S.data.last_week_top10.entries : []; if (!entries.length) return toast('Empty'); navigator.clipboard.writeText(entries.map((e, i) => (i + 1) + '. ' + e.username + ' (' + e.weekly_msgs + ')').join(' • ')).then(() => toast('Copied')); });
-    document.getElementById('qSearch').addEventListener('input', paintRoster);
-    document.getElementById('qFilter').addEventListener('change', paintRoster);
-    document.getElementById('passIn').addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
-    document.getElementById('btnUnlock').addEventListener('click', unlock);
-    document.getElementById('btnLock').addEventListener('click', lock);
-    document.getElementById('actSync').addEventListener('click', () => runAct('sync_members'));
-    document.getElementById('actResetWk').addEventListener('click', async () => { if (!confirm('Reset all weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdrs() }); toast('Weekly reset'); syncAll(); });
-    document.getElementById('btnAnn').addEventListener('click', () => { const el = document.getElementById('annIn'); const v = el.value.trim(); if (!v) return; el.value = ''; runAct('announce', { message: v }); });
-    document.getElementById('btnMergeUser').addEventListener('click', async () => {
-      const prevU = document.getElementById('mergePrev').value.replace(/^@/, '').trim();
-      const newU = document.getElementById('mergeNew').value.replace(/^@/, '').trim();
-      if (!prevU || !newU) return toast('Enter both usernames');
-      if (!confirm('Merge ' + prevU + ' into ' + newU + ' and delete ' + prevU + '?')) return;
-      const r = await fetch('/api/admin/merge_user', { method: 'POST', headers: hdrs(), body: JSON.stringify({ previous_username: prevU, new_username: newU }) });
-      const d = await r.json();
-      if (!r.ok) return toast(d.detail || 'Merge failed');
-      document.getElementById('mergePrev').value = '';
-      document.getElementById('mergeNew').value = '';
-      toast(d.message || 'Merged');
-      syncAll();
-    });
-    document.getElementById('btnSaveQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: document.getElementById('qGame').value.trim(), num_games: +document.getElementById('qCnt').value || 2, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' }) }); toast('Quest saved'); syncAll(); });
-    document.getElementById('btnClearQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAll(); });
-    document.getElementById('btnSaveCfg').addEventListener('click', async () => { await fetch('/api/admin/settings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); toast('Applied'); syncAll(); });
-    document.getElementById('btnRst').addEventListener('click', async () => { const u = document.getElementById('rstUser').value.replace(/^@/, '').trim(); await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdrs(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) }); document.getElementById('rstUser').value = ''; toast('Quotas reset'); syncAll(); });
-    document.getElementById('btnRelRev').addEventListener('click', loadReviews);
-    document.getElementById('rptFilter').addEventListener('change', paintReports);
-    document.getElementById('btnCopyLogs').addEventListener('click', () => navigator.clipboard.writeText(S.logs.map(x => x.ts + ' [' + x.level + '] ' + x.msg).join('\n')).then(() => toast('Copied')));
-    document.getElementById('btnWipeLogs').addEventListener('click', async () => { await fetch('/api/admin/logs/clear', { method: 'POST', headers: hdrs() }); S.logs = []; paintLogs(); });
-    document.querySelectorAll('.lvl-btn').forEach(b => b.addEventListener('click', () => { S.lvl = b.dataset.lvl; paintLogs(); }));
-    document.getElementById('logQ').addEventListener('input', paintLogs);
-    document.getElementById('btnAddAdm').addEventListener('click', async () => { const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_admin', target: u }) }); syncAll(); });
-    document.getElementById('btnAddWl').addEventListener('click', async () => { const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_whitelist', target: u }) }); syncAll(); });
-    document.getElementById('btnCloseDr').addEventListener('click', closeDrawer);
-    document.getElementById('drawer').addEventListener('click', e => { if (e.target.id === 'drawer') closeDrawer(); });
-    document.querySelectorAll('[data-rpt]').forEach(b => b.addEventListener('click', async () => { if (!S.activeRpt) return; await fetch('/api/admin/reports/update', { method: 'POST', headers: hdrs(), body: JSON.stringify({ report_id: S.activeRpt.report_id, status: b.dataset.rpt, admin_note: document.getElementById('dNote').value.trim() }) }); toast('Updated'); closeDrawer(); loadReports(); }));
-    document.getElementById('btnDrKick').addEventListener('click', () => { if (S.activeRpt) kickUser(S.activeRpt.reported_against); });
-    document.getElementById('btnDrDel').addEventListener('click', async () => { if (!S.activeRpt || !confirm('Delete report?')) return; await fetch('/api/admin/reports/' + encodeURIComponent(S.activeRpt.report_id), { method: 'DELETE', headers: hdrs() }); closeDrawer(); loadReports(); });
-    document.body.addEventListener('click', async e => {
-      const t = e.target;
-      if (t.dataset && t.dataset.kick) return kickUser(t.dataset.kick);
-      if (t.dataset && t.dataset.rmAdm) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAll(); }
-      if (t.dataset && t.dataset.rmWl) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAll(); }
-      if (t.dataset && t.dataset.bcastU) { return runAct('announce', { message: '📣 @' + t.dataset.bcastU + ': keep prompts & chat clean.' }); }
-      if (t.dataset && t.dataset.delRev) {
-        if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return;
-        const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() });
-        const d = await r.json(); toast(d.message || 'Deleted'); return loadReviews();
-      }
-      if (t.dataset && t.dataset.revU && t.dataset.revA) { const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) }); const d = await r.json(); toast(d.message || 'Done'); return loadReviews(); }
-      const rpt = t.closest ? t.closest('[data-open-rpt]') : null;
-      if (rpt) openDrawer(rpt.dataset.openRpt);
-    });
-  }
-  bind(); syncAll(); setInterval(syncAll, 15000); setInterval(pollLogs, 2500);
+  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+  document.getElementById('passIn').addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
+  document.getElementById('btnUnlock').addEventListener('click', unlock);
+  document.getElementById('btnLock').addEventListener('click', lock);
+  document.getElementById('btnRefresh').addEventListener('click', syncAdmin);
+  document.getElementById('qSearch').addEventListener('input', paintRoster);
+  document.getElementById('qFilter').addEventListener('change', paintRoster);
+  document.getElementById('actSync').addEventListener('click', () => runAct('sync_members'));
+  document.getElementById('actResetWk').addEventListener('click', async () => { if (!confirm('Reset weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdrs() }); toast('Reset'); syncAdmin(); });
+  document.getElementById('btnAnn').addEventListener('click', () => { const el = document.getElementById('annIn'); const v = el.value.trim(); if (!v) return; el.value = ''; runAct('announce', { message: v }); });
+  document.getElementById('btnMergeUser').addEventListener('click', async () => {
+    const prevU = document.getElementById('mergePrev').value.replace(/^@/, '').trim(), newU = document.getElementById('mergeNew').value.replace(/^@/, '').trim();
+    if (!prevU || !newU) return toast('Enter both usernames');
+    if (!confirm('Merge ' + prevU + ' into ' + newU + ' and delete ' + prevU + '?')) return;
+    const r = await fetch('/api/admin/merge_user', { method: 'POST', headers: hdrs(), body: JSON.stringify({ previous_username: prevU, new_username: newU }) });
+    const d = await r.json(); if (!r.ok) return toast(d.detail || 'Merge failed');
+    document.getElementById('mergePrev').value = ''; document.getElementById('mergeNew').value = ''; toast(d.message || 'Merged'); syncAdmin();
+  });
+  document.getElementById('btnSaveQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: document.getElementById('qGame').value.trim(), num_games: +document.getElementById('qCnt').value || 2, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' }) }); toast('Saved'); syncAdmin(); });
+  document.getElementById('btnClearQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAdmin(); });
+  document.getElementById('btnSaveCfg').addEventListener('click', async () => { await fetch('/api/admin/settings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); toast('Applied'); syncAdmin(); });
+  document.getElementById('btnRst').addEventListener('click', async () => { const u = document.getElementById('rstUser').value.replace(/^@/, '').trim(); await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdrs(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) }); document.getElementById('rstUser').value = ''; toast('Reset'); syncAdmin(); });
+  document.getElementById('btnRelRev').addEventListener('click', loadReviews);
+  document.getElementById('rptFilter').addEventListener('change', paintReports);
+  document.getElementById('btnAddAdm').addEventListener('click', async () => { const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_admin', target: u }) }); syncAdmin(); });
+  document.getElementById('btnAddWl').addEventListener('click', async () => { const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_whitelist', target: u }) }); syncAdmin(); });
+  document.getElementById('btnCloseDr').addEventListener('click', closeDrawer);
+  document.getElementById('drawer').addEventListener('click', e => { if (e.target.id === 'drawer') closeDrawer(); });
+  document.querySelectorAll('[data-rpt]').forEach(b => b.addEventListener('click', async () => { if (!S.activeRpt) return; await fetch('/api/admin/reports/update', { method: 'POST', headers: hdrs(), body: JSON.stringify({ report_id: S.activeRpt.report_id, status: b.dataset.rpt, admin_note: document.getElementById('dNote').value.trim() }) }); toast('Updated'); closeDrawer(); loadReports(); }));
+  document.getElementById('btnDrKick').addEventListener('click', () => { if (S.activeRpt) kickUser(S.activeRpt.reported_against); });
+  document.getElementById('btnDrDel').addEventListener('click', async () => { if (!S.activeRpt || !confirm('Delete report?')) return; await fetch('/api/admin/reports/' + encodeURIComponent(S.activeRpt.report_id), { method: 'DELETE', headers: hdrs() }); closeDrawer(); loadReports(); });
+  document.body.addEventListener('click', async e => {
+    const t = e.target;
+    if (t.dataset && t.dataset.kick) return kickUser(t.dataset.kick);
+    if (t.dataset && t.dataset.rmAdm) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAdmin(); }
+    if (t.dataset && t.dataset.rmWl) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAdmin(); }
+    if (t.dataset && t.dataset.bcastU) return runAct('announce', { message: '📣 @' + t.dataset.bcastU + ': keep prompts & chat clean.' });
+    if (t.dataset && t.dataset.delRev) { if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return; const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() }); const d = await r.json(); toast(d.message || 'Deleted'); return loadReviews(); }
+    if (t.dataset && t.dataset.revU && t.dataset.revA) { const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) }); const d = await r.json(); toast(d.message || 'Done'); return loadReviews(); }
+    const rpt = t.closest ? t.closest('[data-open-rpt]') : null;
+    if (rpt) openDrawer(rpt.dataset.openRpt);
+  });
+  syncAdmin(); setInterval(syncAdmin, 15000);
 })();
 </script>
 </body>
@@ -1665,8 +1756,15 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
-def dashboard_ui():
-    return DASHBOARD_HTML
+@app.api_route("/member", methods=["GET", "HEAD"], response_class=HTMLResponse)
+def member_dashboard_ui():
+    return MEMBER_DASHBOARD_HTML
+
+
+@app.api_route("/admin", methods=["GET", "HEAD"], response_class=HTMLResponse)
+@app.api_route("/staff", methods=["GET", "HEAD"], response_class=HTMLResponse)
+def admin_dashboard_ui():
+    return ADMIN_DASHBOARD_HTML
 
 
 @app.get("/health")
@@ -1707,9 +1805,33 @@ def api_admin_verify(x_admin_secret: str = Header(default="")):
 
 
 @app.get("/api/dashboard")
-def api_dashboard(x_admin_secret: str = Header(default="")):
+def api_dashboard():
     cfg = get_config()
-    authed = is_valid_admin_secret(x_admin_secret)
+    members = []
+    if members_col is not None:
+        for m in members_col.find({}, {"_id": 0}).sort([("weekly_msgs", -1), ("username", 1)]):
+            uname = m.get("username", "")
+            members.append({
+                "username": uname,
+                "in_gc": m.get("in_gc", True) is not False,
+                "weekly_msgs": m.get("weekly_msgs", 0),
+                "total_msgs": m.get("total_msgs", 0),
+                "last_seen": m.get("last_seen", 0),
+            })
+    return {
+        "bot": BOT_NAME,
+        "last_week_top10": cfg.get("last_week_top10"),
+        "daily_7d": get_daily_series_7d(),
+        "members": members,
+    }
+
+
+@app.get("/api/admin/desk")
+def api_admin_desk(x_admin_secret: str = Header(default="")):
+    verify_admin_token(x_admin_secret)
+    if not is_valid_admin_secret(x_admin_secret):
+        raise HTTPException(status_code=401, detail="ACCESS DENIED: INVALID PASSCODE")
+    cfg = get_config()
     ai_lim, q_lim, q_cd, r_lim, maint = get_runtime_limits(cfg)
     ai_day, q_day = get_ai_quota_day_key(), get_quest_day_key()
     admins_set, wl_set = {x.lower() for x in cfg.get("admins", [])}, {x.lower() for x in cfg.get("whitelist", [])}
@@ -1719,15 +1841,28 @@ def api_dashboard(x_admin_secret: str = Header(default="")):
             uname = m.get("username", "")
             low = uname.lower()
             role = "ADMIN" if low in admins_set else "WHITELIST" if low in wl_set else "MEMBER"
-            item = {"username": uname, "role": role, "in_gc": m.get("in_gc", True) is not False, "weekly_msgs": m.get("weekly_msgs", 0), "total_msgs": m.get("total_msgs", 0), "last_seen": m.get("last_seen", 0)}
-            if authed:
-                item.update({"ai_used": int(m.get("ai_daily_used", 0)) if m.get("ai_day_key") == ai_day else 0, "quest_used": int(m.get("quest_daily_used", 0)) if m.get("quest_day_key") == q_day else 0, "spam_warnings": int(m.get("spam_warnings", 0))})
-            members.append(item)
-    daily_7d = get_daily_series_7d()
-    if not authed:
-        return {"bot": BOT_NAME, "is_admin": False, "last_week_top10": cfg.get("last_week_top10"), "daily_7d": daily_7d, "members": members}
+            members.append({
+                "username": uname, "role": role, "in_gc": m.get("in_gc", True) is not False,
+                "weekly_msgs": m.get("weekly_msgs", 0), "total_msgs": m.get("total_msgs", 0), "last_seen": m.get("last_seen", 0),
+                "ai_used": int(m.get("ai_daily_used", 0)) if m.get("ai_day_key") == ai_day else 0,
+                "quest_used": int(m.get("quest_daily_used", 0)) if m.get("quest_day_key") == q_day else 0,
+                "spam_warnings": int(m.get("spam_warnings", 0)),
+            })
     now = time.time()
-    return {"bot": BOT_NAME, "is_admin": True, "active_host": active_host["device_id"], "host_online": bool(active_host["device_id"] and (now - active_host["last_seen"]) <= HOST_TIMEOUT_SEC), "admins": cfg.get("admins", []), "whitelist": cfg.get("whitelist", []), "daily_quest": cfg.get("daily_quest"), "last_week_top10": cfg.get("last_week_top10"), "daily_ai_limit": ai_lim, "daily_quest_user_limit": q_lim, "quest_global_cooldown_sec": q_cd, "daily_report_user_limit": r_lim, "report_counts": get_report_counts(), "maintenance_mode": maint, "last_member_sync_ts": cfg.get("last_member_sync_ts", 0.0), "last_member_sync_stats": cfg.get("last_member_sync_stats", {}), "pending_actions": get_pending_actions_summary(), "daily_7d": daily_7d, "members": members, "buffered_updates": len(pending_updates)}
+    return {
+        "bot": BOT_NAME, "is_admin": True,
+        "active_host": active_host["device_id"],
+        "host_online": bool(active_host["device_id"] and (now - active_host["last_seen"]) <= HOST_TIMEOUT_SEC),
+        "admins": cfg.get("admins", []), "whitelist": cfg.get("whitelist", []),
+        "daily_quest": cfg.get("daily_quest"), "last_week_top10": cfg.get("last_week_top10"),
+        "daily_ai_limit": ai_lim, "daily_quest_user_limit": q_lim,
+        "quest_global_cooldown_sec": q_cd, "daily_report_user_limit": r_lim,
+        "report_counts": get_report_counts(), "maintenance_mode": maint,
+        "last_member_sync_ts": cfg.get("last_member_sync_ts", 0.0),
+        "last_member_sync_stats": cfg.get("last_member_sync_stats", {}),
+        "pending_actions": get_pending_actions_summary(),
+        "daily_7d": get_daily_series_7d(), "members": members, "buffered_updates": len(pending_updates),
+    }
 
 
 @app.post("/api/admin/merge_user")
@@ -1759,18 +1894,12 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
 
     members_col.update_one(
         {"_id": new_key},
-        {
-            "$set": {
-                "username": new_doc.get("username") or new_raw,
-                "weekly_msgs": merged_weekly,
-                "total_msgs": merged_total,
-                "spam_warnings": merged_spam,
-                "last_seen": merged_seen,
-                "in_gc": merged_in_gc,
-                "merged_from": prev_doc.get("username") or prev_raw,
-                "merged_at": time.time(),
-            }
-        },
+        {"$set": {
+            "username": new_doc.get("username") or new_raw,
+            "weekly_msgs": merged_weekly, "total_msgs": merged_total, "spam_warnings": merged_spam,
+            "last_seen": merged_seen, "in_gc": merged_in_gc,
+            "merged_from": prev_doc.get("username") or prev_raw, "merged_at": time.time(),
+        }},
     )
     members_col.delete_one({"_id": prev_key})
 
@@ -1781,16 +1910,14 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
             q_merged = (list(new_rev.get("questions", [])) + list(prev_rev.get("questions", [])))[-24:]
             ai_reviews_col.update_one(
                 {"_id": new_key},
-                {
-                    "$set": {
-                        "username": new_doc.get("username") or new_raw,
-                        "strikes": int(new_rev.get("strikes", 0)) + int(prev_rev.get("strikes", 0)),
-                        "spam_warnings": int(new_rev.get("spam_warnings", 0)) + int(prev_rev.get("spam_warnings", 0)),
-                        "ai_cooldown_until": max(float(new_rev.get("ai_cooldown_until", 0.0)), float(prev_rev.get("ai_cooldown_until", 0.0))),
-                        "questions": q_merged,
-                        "review_status": new_rev.get("review_status") or prev_rev.get("review_status") or "needs_review",
-                    }
-                },
+                {"$set": {
+                    "username": new_doc.get("username") or new_raw,
+                    "strikes": int(new_rev.get("strikes", 0)) + int(prev_rev.get("strikes", 0)),
+                    "spam_warnings": int(new_rev.get("spam_warnings", 0)) + int(prev_rev.get("spam_warnings", 0)),
+                    "ai_cooldown_until": max(float(new_rev.get("ai_cooldown_until", 0.0)), float(prev_rev.get("ai_cooldown_until", 0.0))),
+                    "questions": q_merged,
+                    "review_status": new_rev.get("review_status") or prev_rev.get("review_status") or "needs_review",
+                }},
                 upsert=True,
             )
             ai_reviews_col.delete_one({"_id": prev_key})
@@ -1800,11 +1927,7 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
         if prev_prof:
             new_prof = profiles_col.find_one({"_id": new_key}) or {}
             cutoff = time.time() - RATE_PROFILE_WINDOW_SEC
-            ts_union = sorted({
-                float(t)
-                for t in (list(new_prof.get("success_uses_ts") or []) + list(prev_prof.get("success_uses_ts") or []))
-                if float(t) > cutoff
-            })
+            ts_union = sorted({float(t) for t in (list(new_prof.get("success_uses_ts") or []) + list(prev_prof.get("success_uses_ts") or [])) if float(t) > cutoff})
             prof_updates = {"username": new_doc.get("username") or new_raw, "success_uses_ts": ts_union}
             if not new_prof.get("last_review") and prev_prof.get("last_review"):
                 prof_updates["last_review"] = prev_prof["last_review"]
@@ -1813,11 +1936,9 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
 
     for cache, lock in ((ai_usage_cache, ai_usage_lock), (quest_usage_cache, quest_usage_lock), (report_usage_cache, report_usage_lock)):
         with lock:
-            cache.pop(prev_key, None)
-            cache.pop(new_key, None)
+            cache.pop(prev_key, None); cache.pop(new_key, None)
     with rate_profile_lock:
-        user_rate_profile_success_ts.pop(prev_key, None)
-        user_rate_profile_success_ts.pop(new_key, None)
+        user_rate_profile_success_ts.pop(prev_key, None); user_rate_profile_success_ts.pop(new_key, None)
 
     if config_col is not None:
         cfg = get_config(force_refresh=True)
@@ -1829,11 +1950,7 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
                     filtered.append(new_doc.get("username") or new_raw)
                 config_col.update_one({"_id": "bot_config"}, {"$set": {field: filtered}})
         invalidate_config_cache()
-
-    return {
-        "status": "ok",
-        "message": f"Merged {prev_raw} -> {new_raw} (wk: {merged_weekly}, total: {merged_total})",
-    }
+    return {"status": "ok", "message": f"Merged {prev_raw} -> {new_raw} (wk: {merged_weekly}, total: {merged_total})"}
 
 
 @app.get("/api/admin/reviews")
