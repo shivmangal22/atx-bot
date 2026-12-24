@@ -376,7 +376,7 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SPAM ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
 def contains_sensitive_leak(output_text: str) -> bool:
@@ -861,7 +861,7 @@ def score_profile_review(username: str, p: dict, image_b64: str = "") -> str:
     prompt = (
         f"Write a visual-only theme review for @{username} (230 to 240 characters, no markdown, no code blocks, "
         f"NO stats/wins/aura/games). Judge ONLY: 1) background banner, 2) chat bubble design under the username, "
-        f"3) bio text inside that bubble, and 4) PFP vibe. Signals: banner={has_banner}, bubble={bubble_style}, bio='{bio[:80]}'; don't forgot to rate out of 10."
+        f"3) bio text inside that bubble, and 4) PFP vibe. Signals: banner={has_banner}, bubble={bubble_style}, bio='{bio[:80]}'; don't forget to rate out of 10."
     )
     contents: list = [prompt]
     if image_b64:
@@ -992,7 +992,7 @@ def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
     game_name, num_games = m.group(1).strip(), int(m.group(2))
     explicit_players = int(m.group(3)) if m.group(3) else None
     if not (1 <= num_games <= 5):
-        return None, syntax_reply(usage, "Games count must be between 1 and 5.")
+        return None, syntax_reply(usage, "Games count must be between 1 and 4.")
     if explicit_players is not None and not (2 <= explicit_players <= 16):
         return None, syntax_reply(usage, "Minimum players must be between 2 and 16.")
     return {"game": game_name, "num_games": num_games, "min_players": infer_min_players(game_name, explicit_players), "in_gc": in_gc}, None
@@ -1075,7 +1075,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n\nJoin within 20s and don't play in TURN 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n\nhop in & hold turn 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1094,7 +1094,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "Lemme take a nap 😴", None
         flush_activity_buffer(force=True)
         top_docs = list(members_col.find({"in_gc": {"$ne": False}}).sort("weekly_msgs", -1).limit(10))
-        return ("No weekly yapper recorded yet.", None) if not top_docs else ("📈 Weekly Leaderboard\n\n" + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
+        return ("No weekly yapper recorded yet.", None) if not top_docs else ("📈 Weekly msgs leaderboard\n\n" + " ◈ ".join(f"{i}. {d['username']} ({d.get('weekly_msgs', 0)})" for i, d in enumerate(top_docs, 1)), None)
     if cmd == "stats":
         if members_col is None:
             return "Lemme take a nap 😴", None
@@ -1106,7 +1106,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"{doc['username']}{exited}'s stats 📈\nMsgs this week: {doc.get('weekly_msgs', 0)} \n📝 All time: {doc.get('total_msgs', 0)} msgs", None
+        return f"Here is {doc['username']}{exited}'s stats 📈\n💌 Messages this week: {doc.get('weekly_msgs', 0)}\nAll time: {doc.get('total_msgs', 0)} msgs 🔥🍟", None
     if cmd == "sync":
         return ("Staff only.", None) if not is_admin(sender) else ("🔁 Pulling member list...\n\nThis may take few mins, wait for me!", {"type": "sync_members"})
     if cmd == "kick":
@@ -1172,12 +1172,12 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         line = f"Line: '{arg}'" if arg else get_last_chat_message(exclude_sender=sender)
         if not line:
             return syntax_reply("!rizz [pick-up line]", "Judges your pick-up line or the last chat message out of 10."), None
-        return judge_prompt(sender, f"Grade this opener: {line}. Start with '📈 6-10/10 —' or '📉 1-5/10 —'."), None
+        return judge_prompt(sender, f"Grade this opener: {line}. Start with rating in range'📈 6-10/10 —' or '📉 1-5/10 —'."), None
     return None, None
 
 
 # ==============================================================================
-# MOBILE-FIRST DARK TELEMETRY STUDIO (LEADERBOARD + SEARCH FIRST, CHARTS BELOW)
+# MOBILE-FIRST DARK TELEMETRY STUDIO (TERMINAL TOP, SCROLLBARS HIDDEN)
 # ==============================================================================
 
 DASHBOARD_HTML = r"""<!DOCTYPE html>
@@ -1185,17 +1185,19 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>ATX XAI Dashboard</title>
+<title>XAI Dashboard</title>
 <style>
   :root {
-    --bg: #08090f; --rail: #0d0f19; --card: #121523; --card-2: #181c2e;
+    --bg: #07080e; --rail: #0c0e18; --card: #111422; --card-2: #171b2d;
     --line: rgba(148, 163, 184, 0.14); --ink: #f1f5ff; --dim: #8b94b3;
     --violet: #7c3aed; --violet-s: rgba(124, 58, 237, 0.18);
     --emerald: #10b981; --emerald-s: rgba(16, 185, 129, 0.16);
     --gold: #eab308; --gold-s: rgba(234, 179, 8, 0.16);
     --rose: #f43f5e; --rose-s: rgba(244, 63, 94, 0.16);
+    --sky: #38bdf8; --sky-s: rgba(56, 189, 248, 0.16);
   }
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: none; }
+  *::-webkit-scrollbar { display: none; }
   html, body {
     background: radial-gradient(circle at 80% 0%, rgba(124, 58, 237, 0.12), transparent 42%), var(--bg);
     color: var(--ink); font-family: Inter, system-ui, -apple-system, sans-serif;
@@ -1217,6 +1219,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   input, select { width: 100%; min-width: 0; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
   @media (min-width: 700px) { input, select { font-size: 0.84rem; min-height: 38px; padding: 8px 12px; } }
   input:focus, select:focus { border-color: var(--violet); }
+  .field-lbl { display: block; font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
   .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
   .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; min-width: 0; }
@@ -1230,7 +1233,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .card-h h2 { font-size: 0.95rem; font-weight: 700; }
   .card-h p { font-size: 0.75rem; color: var(--dim); }
   .lb-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-  @media (min-width: 640px) { .lb-tools { flex-direction: row; align-items: center; } .lb-tools input { flex: 1 1 auto; } }
+  @media (min-width: 640px) { .lb-tools { flex-direction: row; align-items: center; } .lb-tools .q-wrap { flex: 1 1 auto; min-width: 0; } .lb-tools .q-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; } }
   .btn { background: var(--violet); color: #fff; border: 1px solid var(--violet); padding: 9px 13px; border-radius: 9px; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap; min-height: 40px; }
   @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.78rem; } }
   .btn:hover { filter: brightness(1.08); }
@@ -1244,11 +1247,17 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .tag.e { background: var(--emerald-s); color: #6ee7b7; }
   .tag.g { background: var(--gold-s); color: #fde047; }
   .tag.r { background: var(--rose-s); color: #fda4af; }
+  .tag.i { background: var(--sky-s); color: #7dd3fc; }
   .tag.d { background: var(--card-2); color: var(--dim); }
-  .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-height: 400px; border: 1px solid var(--line); border-radius: 10px; }
+
+  /* Sticky handle column + hidden scrollbars */
+  .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); border-radius: 10px; }
   table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
   th, td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-  th { background: var(--card-2); color: var(--dim); font-size: 0.68rem; text-transform: uppercase; position: sticky; top: 0; }
+  th { background: var(--card-2); color: var(--dim); font-size: 0.68rem; text-transform: uppercase; position: sticky; top: 0; z-index: 2; }
+  th.sticky-col, td.sticky-col { position: sticky; left: 0; z-index: 3; background: var(--card); border-right: 1px solid var(--line); }
+  th.sticky-col { background: var(--card-2); z-index: 4; }
+
   .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .legend { display: flex; flex-direction: column; gap: 8px; font-size: 0.82rem; }
   .legend span { display: flex; align-items: center; gap: 8px; }
@@ -1266,8 +1275,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   @media (min-width: 640px) { .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .list-stack { display: flex; flex-direction: column; gap: 7px; }
+  .rev-scroll { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
   .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; font-size: 0.79rem; min-width: 0; }
-  .log-box { background: #07080d; border: 1px solid var(--line); border-radius: 10px; height: 220px; overflow: auto; padding: 10px; font-size: 0.74rem; line-height: 1.55; }
+
+  /* Fancy coder terminal */
+  .term-card { background: #06070c; border: 1px solid rgba(124, 58, 237, 0.35); border-radius: 14px; padding: 14px; margin-bottom: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.03); }
+  .term-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .term-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .log-box { background: #040509; border: 1px solid var(--line); border-radius: 10px; height: 190px; overflow-y: auto; padding: 10px; font-size: 0.74rem; line-height: 1.55; }
+  .log-line { padding: 1px 0; word-break: break-word; }
+  .log-INFO { color: #7dd3fc; }
+  .log-ACT { color: #6ee7b7; }
+  .log-WARN { color: #fde047; }
+  .log-ERR { color: #fda4af; }
+
   .pill-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .pill { display: inline-flex; align-items: center; gap: 6px; background: var(--card-2); border: 1px solid var(--line); padding: 5px 10px; border-radius: 999px; font-size: 0.76rem; }
   .pill b { color: var(--rose); cursor: pointer; }
@@ -1298,17 +1319,45 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <main class="main">
     <div class="kpi-row">
       <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
-      <div class="kpi"><div class="k">Active 24h</div><div class="v" id="kAct24" style="color:var(--emerald)">0</div></div>
-      <div class="kpi"><div class="k">Dead 24h</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
+      <div class="kpi"><div class="k">Active in 24h</div><div class="v" id="kAct24" style="color:var(--emerald)">0</div></div>
+      <div class="kpi"><div class="k">Dead from 24h</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
       <div class="kpi"><div class="k">Removed</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
     </div>
+
+    <!-- Terminal right below stats cards (visible when Staff Desk unlocked) -->
+    <div class="term-card staff-only hidden" id="topTerminal">
+      <div class="card-h" style="margin-bottom:8px">
+        <div>
+          <div class="term-bar">
+            <i class="term-dot" style="background:#f43f5e"></i>
+            <i class="term-dot" style="background:#eab308"></i>
+            <i class="term-dot" style="background:#10b981"></i>
+            <h2 class="mono" style="margin-left:4px">atx@bridge:~$ tail -f client.log</h2>
+          </div>
+          <p class="mono">Live Chat Logs</p>
+        </div>
+        <div class="row">
+          <button class="btn btn-ghost btn-sm" type="button" id="btnCopyLogs">Copy</button>
+          <button class="btn btn-r btn-sm" type="button" id="btnWipeLogs">Clear</button>
+        </div>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ALL">ALL</button>
+        <button class="btn btn-e btn-sm lvl-btn" type="button" data-lvl="ACT">ACT</button>
+        <button class="btn btn-g btn-sm lvl-btn" type="button" data-lvl="WARN">WARN</button>
+        <button class="btn btn-r btn-sm lvl-btn" type="button" data-lvl="ERR">ERR</button>
+        <div class="grow"><input id="logQ" placeholder="Grep console..."></div>
+      </div>
+      <div class="log-box mono" id="logBox"></div>
+    </div>
+
     <section id="view-overview">
       <div class="grid-main">
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>Weekly Leaderboard</h2><p>Resets Tuesday 5:00PM IST</p></div></div>
           <div class="lb-tools">
-            <input id="qSearch" placeholder="Search member handle...">
-            <div class="row">
+            <div class="q-wrap"><input id="qSearch" placeholder="Search member..."></div>
+            <div class="q-actions">
               <select id="qFilter" style="width:136px">
                 <option value="in_gc">In GC</option><option value="active">Active</option>
                 <option value="inactive">Zero Msg</option><option value="removed">Removed</option><option value="all">All</option>
@@ -1316,11 +1365,26 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
               <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
             </div>
           </div>
-          <div class="tbl-wrap"><table><thead><tr><th># Handle</th><th>Status</th><th>Role</th><th>Week</th><th>Total</th><th class="staff-only hidden">AI</th><th class="staff-only hidden">Quest</th><th class="staff-only hidden">Flags</th><th>Seen</th><th class="staff-only hidden">Kick</th></tr></thead><tbody id="rosterBody"></tbody></table></div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sticky-col"># Username</th>
+                  <th>Status</th>
+                  <th>Week</th>
+                  <th>Total</th>
+                  <th class="staff-only hidden">Flags</th>
+                  <th>Seen</th>
+                  <th class="staff-only hidden">Action</th>
+                </tr>
+              </thead>
+              <tbody id="rosterBody"></tbody>
+            </table>
+          </div>
         </div>
         <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Last Top 10</h2><p id="archSub">!toplw snapshot</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button></div>
-          <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No snapshot yet.</span></div></div>
+          <div class="card-h"><div><h2>Last Week Top 10</h2><p id="archSub">!toplw snapshot</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button></div>
+          <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No records yet.</span></div></div>
         </div>
       </div>
 
@@ -1342,6 +1406,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
     </section>
+
     <section id="view-commands" class="hidden">
       <div class="card">
         <div class="card-h"><div><h2>Commands</h2><p>Prefix with ! or ping @ATXBot</p></div></div>
@@ -1363,6 +1428,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
     </section>
+
     <section id="view-staff" class="hidden">
       <div class="card" id="authBox" style="max-width:440px;margin:16px auto">
         <div class="card-h"><div><h2>Staff Gate</h2><p>Enter admin passcode</p></div></div>
@@ -1372,23 +1438,85 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="card">
           <div class="card-h"><div><h2>Bridge Dispatch</h2><p id="bridgeMeta">Standby</p></div><div class="row"><span class="tag d" id="hostTag">Offline</span><button class="btn btn-ghost btn-sm" type="button" id="btnLock">Lock</button></div></div>
           <div id="qBar" class="tag v hidden" style="margin-bottom:10px"></div>
-          <div class="grid-4">
+          <div class="grid-2">
             <button class="btn btn-ghost" type="button" id="actSync">Sync Members</button>
             <button class="btn btn-r" type="button" id="actResetWk">Reset Weekly</button>
           </div>
         </div>
+
+        <!-- Equal-width Broadcast & Daily Quest -->
         <div class="grid-2">
-          <div class="card"><div class="card-h"><h2>Broadcast</h2></div><div class="row"><div class="grow"><input id="annIn" placeholder="Message to GC..."></div><button class="btn" type="button" id="btnAnn">Send</button></div></div>
-          <div class="card"><div class="card-h"><div><h2>Daily Quest</h2><p id="qStat">None set</p></div></div><div class="grid-4"><input id="qGame" placeholder="Game"><select id="qGc"><option value="gc">In GC</option><option value="nogc">Outside</option></select><input id="qCnt" type="number" value="2" min="1" max="5"><input id="qMin" type="number" placeholder="Min P"></div><div class="row" style="margin-top:8px"><button class="btn" type="button" id="btnSaveQ">Save Quest</button><button class="btn btn-r" type="button" id="btnClearQ">Clear</button></div></div>
+          <div class="card" style="margin-bottom:0">
+            <div class="card-h"><div><h2>Broadcast</h2><p>Send announcement to GC</p></div></div>
+            <label class="field-lbl" for="annIn">Message</label>
+            <div class="row">
+              <div class="grow"><input id="annIn" placeholder="Announce in GC as ATXBot..."></div>
+              <button class="btn" type="button" id="btnAnn">Send</button>
+            </div>
+          </div>
+          <div class="card" style="margin-bottom:0">
+            <div class="card-h"><div><h2>Daily Quest</h2><p id="qStat">No quest is set yet!</p></div></div>
+            <div class="grid-4" style="margin-bottom:8px">
+              <div><label class="field-lbl" for="qGame">Game</label><input id="qGame" placeholder="Game"></div>
+              <div><label class="field-lbl" for="qGc">Scope</label><select id="qGc"><option value="gc">In GC</option><option value="nogc">Outside</option></select></div>
+              <div><label class="field-lbl" for="qCnt">Games</label><input id="qCnt" type="number" value="2" min="1" max="5"></div>
+              <div><label class="field-lbl" for="qMin">Min P</label><input id="qMin" type="number" placeholder="Min P"></div>
+            </div>
+            <div class="row"><button class="btn" type="button" id="btnSaveQ">Save Quest</button><button class="btn btn-r" type="button" id="btnClearQ">Clear</button></div>
+          </div>
         </div>
-        <div class="card"><div class="card-h"><h2>Limits &amp; Mode</h2></div><div class="grid-4" style="margin-bottom:8px"><input id="lAi" type="number" placeholder="AI/d"><input id="lQ" type="number" placeholder="Q/d"><input id="lCd" type="number" placeholder="CD s"><input id="lR" type="number" placeholder="R/d"></div><div class="row"><div class="grow"><select id="lMaint"><option value="false">Live</option><option value="true">Maintenance</option></select></div><button class="btn" type="button" id="btnSaveCfg">Apply</button></div></div>
-        <div class="card"><div class="card-h"><h2>Reset Quotas</h2></div><div class="row"><div class="grow"><input id="rstUser" placeholder="Handle (blank = all)"></div><div class="grow"><select id="rstKind"><option value="all">All</option><option value="rateprofile">Theme 6h</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option></select></div><button class="btn btn-g" type="button" id="btnRst">Reset</button></div></div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-h"><div><h2>Limits &amp; Mode</h2><p>Runtime quotas &amp; maintenance toggle</p></div></div>
+          <div class="grid-4" style="margin-bottom:10px">
+            <div><label class="field-lbl" for="lAi">AI / Day</label><input id="lAi" type="number" placeholder="AI/d"></div>
+            <div><label class="field-lbl" for="lQ">Quests / Day</label><input id="lQ" type="number" placeholder="Q/d"></div>
+            <div><label class="field-lbl" for="lCd">Cooldown (s)</label><input id="lCd" type="number" placeholder="CD s"></div>
+            <div><label class="field-lbl" for="lR">Reports / Day</label><input id="lR" type="number" placeholder="R/d"></div>
+          </div>
+          <div class="row">
+            <div class="grow"><label class="field-lbl" for="lMaint">Bot Mode</label><select id="lMaint"><option value="false">Live</option><option value="true">Maintenance</option></select></div>
+            <div style="align-self:flex-end"><button class="btn" type="button" id="btnSaveCfg">Apply</button></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><div><h2>Reset Quotas</h2><p>Clear daily or 6h counters</p></div></div>
+          <div class="row">
+            <div class="grow"><label class="field-lbl" for="rstUser">Handle</label><input id="rstUser" placeholder="Username (leave blank for selecting all users)"></div>
+            <div class="grow"><label class="field-lbl" for="rstKind">Quota Type</label><select id="rstKind"><option value="all">All</option><option value="rateprofile">Theme (6h)</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option></select></div>
+            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnRst">Reset</button></div>
+          </div>
+        </div>
+
         <div class="grid-2">
-          <div class="card"><div class="card-h"><div><h2>AI &amp; Spam Reviews</h2><p id="revMeta">0 active</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnRelRev">Reload</button></div><div class="list-stack" id="revList"></div></div>
-          <div class="card"><div class="card-h"><div><h2>Reports</h2><p id="rptMeta">0 total</p></div><select id="rptFilter" style="width:136px"><option value="all">All</option><option value="pending">Pending</option><option value="taking_action">Acting</option><option value="solved">Solved</option><option value="useless">Fun</option></select></div><div class="list-stack" id="rptList"></div></div>
+          <div class="card" style="margin-bottom:0">
+            <div class="card-h"><div><h2>AI &amp; Spam Reviews</h2><p id="revMeta">0 active</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnRelRev">Reload</button></div>
+            <div class="rev-scroll" id="revList"></div>
+          </div>
+          <div class="card" style="margin-bottom:0">
+            <div class="card-h"><div><h2>Reports</h2><p id="rptMeta">0 total</p></div><select id="rptFilter" style="width:136px"><option value="all">All</option><option value="pending">Pending</option><option value="taking_action">Acting</option><option value="solved">Solved</option><option value="useless">Fun</option></select></div>
+            <div class="list-stack" id="rptList"></div>
+          </div>
         </div>
-        <div class="card"><div class="card-h"><div><h2>Bridge Console</h2><p class="mono">tail -f client.log</p></div><div class="row"><button class="btn btn-ghost btn-sm" type="button" id="btnCopyLogs">Copy</button><button class="btn btn-r btn-sm" type="button" id="btnWipeLogs">Clear</button></div></div><div class="row" style="margin-bottom:8px"><button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ALL">ALL</button><button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ACT">ACT</button><button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="WARN">WARN</button><button class="btn btn-ghost btn-sm lvl-btn" type="button" data-lvl="ERR">ERR</button><div class="grow"><input id="logQ" placeholder="Grep..."></div></div><div class="log-box mono" id="logBox"></div></div>
-        <div class="card"><div class="card-h"><h2>Admins &amp; Whitelist</h2></div><div class="row"><div class="grow"><input id="roleIn" placeholder="Username"></div><button class="btn" type="button" id="btnAddAdm">+ Admin</button><button class="btn btn-e" type="button" id="btnAddWl">+ Shield</button></div><div class="pill-wrap" id="admPills"></div><div class="pill-wrap" id="wlPills"></div></div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-h"><div><h2>Admins &amp; Whitelist</h2><p>Manage staff &amp; kick-shielded handles</p></div></div>
+          <div class="row" style="margin-bottom:12px">
+            <div class="grow"><label class="field-lbl" for="roleIn">Username</label><input id="roleIn" placeholder="Username"></div>
+            <div class="row" style="align-self:flex-end"><button class="btn" type="button" id="btnAddAdm">+ Admin</button><button class="btn btn-e" type="button" id="btnAddWl">+ Shield</button></div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <div class="field-lbl">Admins Roster</div>
+              <div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Admin</th><th>Action</th></tr></thead><tbody id="admRows"></tbody></table></div>
+            </div>
+            <div>
+              <div class="field-lbl">Whitelist (Shielded) Roster</div>
+              <div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Shielded</th><th>Action</th></tr></thead><tbody id="wlRows"></tbody></table></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -1404,24 +1532,47 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
   function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2600); }
   function showView(name) { S.view = name; document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name)); document.getElementById('view-overview').classList.toggle('hidden', name !== 'overview'); document.getElementById('view-commands').classList.toggle('hidden', name !== 'commands'); document.getElementById('view-staff').classList.toggle('hidden', name !== 'staff'); if (name === 'staff' && S.data.is_admin) { loadReports(); loadReviews(); pollLogs(); } }
-  function setAuth(ok) { document.getElementById('authBox').classList.toggle('hidden', ok); document.getElementById('staffBody').classList.toggle('hidden', !ok); document.getElementById('staffNavBtn').textContent = ok ? 'Staff Desk [ON]' : 'Staff Desk'; document.querySelectorAll('.staff-only').forEach(e => e.classList.toggle('hidden', !ok)); }
+  function setAuth(ok) { document.getElementById('authBox').classList.toggle('hidden', ok); document.getElementById('staffBody').classList.toggle('hidden', !ok); document.getElementById('topTerminal').classList.toggle('hidden', !ok); document.getElementById('staffNavBtn').textContent = ok ? 'Staff Desk [ON]' : 'Staff Desk'; document.querySelectorAll('.staff-only').forEach(e => e.classList.toggle('hidden', !ok)); }
   async function unlock() { const v = document.getElementById('passIn').value.trim(); if (!v) return toast('Enter passcode'); try { const r = await fetch('/api/admin/verify', { method: 'POST', headers: { 'X-Admin-Secret': v } }); if (!r.ok) return toast('Invalid passcode'); localStorage.setItem('atx_studio_key', v); document.getElementById('passIn').value = ''; setAuth(true); toast('Staff Desk unlocked'); await syncAll(); } catch { toast('Network error'); } }
   function lock() { localStorage.removeItem('atx_studio_key'); setAuth(false); showView('overview'); syncAll(); }
   function drawLineChart(series) { const svg = document.getElementById('lineChart'); const vals = (series || []).map(x => Number(x.msgs || 0)); const labels = (series || []).map(x => x.label || ''); const total = vals.reduce((a, b) => a + b, 0); document.getElementById('total7dTag').textContent = total + ' msgs'; if (!vals.length) { svg.innerHTML = ''; return; } const maxV = Math.max(1, ...vals); const padL = 36, padR = 16, padT = 16, padB = 34, W = 600, H = 210; const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]); const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' '); const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z'; svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#7c3aed" stop-opacity="0.45"/><stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(148,163,184,0.2)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#a78bfa" stroke-width="2.5"/>' + pts.map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#10b981"/><text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#8b94b3" font-size="11" text-anchor="middle">' + esc(p[3]) + '</text>').join(''); }
   function drawDonut(act24, dead24, outCnt) { const svg = document.getElementById('donutChart'); const total = Math.max(1, act24 + dead24 + outCnt); const pctLive = Math.round((act24 / Math.max(1, act24 + dead24)) * 100); document.getElementById('pulseTag').textContent = pctLive + '% live'; document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt; const r = 50, c = 2 * Math.PI * r; const segs = [[act24, '#10b981'], [dead24, '#eab308'], [outCnt, '#f43f5e']]; let offset = 0; svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#f1f5ff" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>'; }
-  async function syncAll() { try { const r = await fetch('/api/dashboard', { headers: hdrs() }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); S.data = d; setAuth(Boolean(d.is_admin)); document.getElementById('led').classList.toggle('live', Boolean(d.host_online)); const mems = d.members || []; const inGc = mems.filter(m => m.in_gc !== false); const outCnt = mems.length - inGc.length; const cutoff = Date.now() / 1000 - 86400; const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length; const dead24 = inGc.length - act24; document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24; document.getElementById('kDead24').textContent = dead24; document.getElementById('kOut').textContent = outCnt; drawLineChart(d.daily_7d || []); drawDonut(act24, dead24, outCnt); paintRoster(); paintArchive(); if (d.is_admin) { document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby'; document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd'); document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0); const qb = document.getElementById('qBar'); if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden'); document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'None set'; document.getElementById('lAi').value = d.daily_ai_limit != null ? d.daily_ai_limit : 40; document.getElementById('lQ').value = d.daily_quest_user_limit != null ? d.daily_quest_user_limit : 3; document.getElementById('lCd').value = d.quest_global_cooldown_sec != null ? d.quest_global_cooldown_sec : 90; document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3; document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode)); paintPills(); if (S.view === 'staff') { loadReports(); loadReviews(); pollLogs(); } } } catch { toast('Sync error'); } }
-  function paintRoster() { const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(); const f = document.getElementById('qFilter').value; const isAdm = Boolean(S.data.is_admin); const aiLim = S.data.daily_ai_limit || 40; const qLim = S.data.daily_quest_user_limit || 3; const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; }); document.getElementById('rosterBody').innerHTML = rows.map((m, i) => { const inGc = m.in_gc !== false; const rTag = m.role === 'ADMIN' ? '<span class="tag g">Admin</span>' : m.role === 'WHITELIST' ? '<span class="tag e">Shield</span>' : '<span class="tag d">Member</span>'; const extra = isAdm ? '<td class="mono">' + (m.ai_used || 0) + '/' + aiLim + '</td><td class="mono">' + (m.quest_used || 0) + '/' + qLim + '</td><td>' + (m.spam_warnings || 0) + '</td>' : ''; const kick = isAdm ? '<td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td>' : ''; return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="mono">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td>' + rTag + '</td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td>' + extra + '<td class="mono" style="color:var(--dim)">' + ago(m.last_seen) + '</td>' + kick + '</tr>'; }).join(''); }
+  async function syncAll() { try { const r = await fetch('/api/dashboard', { headers: hdrs() }); if (!r.ok) throw new Error('HTTP ' + r.status); const d = await r.json(); S.data = d; setAuth(Boolean(d.is_admin)); document.getElementById('led').classList.toggle('live', Boolean(d.host_online)); const mems = d.members || []; const inGc = mems.filter(m => m.in_gc !== false); const outCnt = mems.length - inGc.length; const cutoff = Date.now() / 1000 - 86400; const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length; const dead24 = inGc.length - act24; document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24; document.getElementById('kDead24').textContent = dead24; document.getElementById('kOut').textContent = outCnt; drawLineChart(d.daily_7d || []); drawDonut(act24, dead24, outCnt); paintRoster(); paintArchive(); if (d.is_admin) { document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby'; document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd'); document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0); const qb = document.getElementById('qBar'); if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden'); document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'None set'; document.getElementById('lAi').value = d.daily_ai_limit != null ? d.daily_ai_limit : 40; document.getElementById('lQ').value = d.daily_quest_user_limit != null ? d.daily_quest_user_limit : 3; document.getElementById('lCd').value = d.quest_global_cooldown_sec != null ? d.quest_global_cooldown_sec : 90; document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3; document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode)); paintRoleTables(); if (S.view === 'staff') { loadReports(); loadReviews(); pollLogs(); } } } catch { toast('Sync error'); } }
+  function paintRoster() { const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(); const f = document.getElementById('qFilter').value; const isAdm = Boolean(S.data.is_admin); const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; }); document.getElementById('rosterBody').innerHTML = rows.map((m, i) => { const inGc = m.in_gc !== false; const extra = isAdm ? '<td>' + (m.spam_warnings || 0) + '</td>' : ''; const kick = isAdm ? '<td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td>' : ''; return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col mono">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td>' + extra + '<td class="mono" style="color:var(--dim)">' + ago(m.last_seen) + '</td>' + kick + '</tr>'; }).join(''); }
   function paintArchive() { const snap = S.data.last_week_top10; const entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : []; document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : '!toplw snapshot'; document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--gold)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No snapshot yet.</span></div>'; }
-  function paintPills() { document.getElementById('admPills').innerHTML = (S.data.admins || []).map(u => '<span class="pill">' + esc(u) + '<b data-rm-adm="' + esc(u) + '">×</b></span>').join(''); document.getElementById('wlPills').innerHTML = (S.data.whitelist || []).map(u => '<span class="pill">' + esc(u) + '<b data-rm-wl="' + esc(u) + '">×</b></span>').join(''); }
+  function paintRoleTables() {
+    document.getElementById('admRows').innerHTML = (S.data.admins || []).map(u => '<tr><td class="mono">' + esc(u) + '</td><td><button class="btn btn-r btn-sm" type="button" data-rm-adm="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
+    document.getElementById('wlRows').innerHTML = (S.data.whitelist || []).map(u => '<tr><td class="mono">' + esc(u) + '</td><td><button class="btn btn-ghost btn-sm" type="button" data-rm-wl="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
+  }
   async function runAct(type, extra) { const r = await fetch('/api/admin/action', { method: 'POST', headers: hdrs(), body: JSON.stringify(Object.assign({ type }, extra || {})) }); const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAll(); }
   function kickUser(u) { if (confirm('Kick ' + u + '?')) runAct('kick', { target: u }); }
-  async function loadReviews() { if (!S.data.is_admin) return; const r = await fetch('/api/admin/reviews', { headers: hdrs() }); if (!r.ok) return; const now = Date.now() / 1000; const d = await r.json(); S.revs = (d.reviews || []).filter(x => (x.strikes || 0) > 0 || (x.spam_warnings || 0) > 0 || (x.ai_cooldown_until || 0) > now); document.getElementById('revMeta').textContent = S.revs.length + ' active'; document.getElementById('revList').innerHTML = S.revs.length ? S.revs.map(x => '<div class="item-row"><span><b>' + esc(x.username) + '</b> <span class="tag v">S:' + (x.strikes || 0) + ' F:' + (x.spam_warnings || 0) + '</span></span><span class="row"><button class="btn btn-ghost btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="clear_cooldown">Unbench</button><button class="btn btn-g btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="cooldown_4h">+4h</button><button class="btn btn-r btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="kick">Kick</button></span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">Queue clear.</span></div>'; }
+  async function loadReviews() {
+    if (!S.data.is_admin) return;
+    const r = await fetch('/api/admin/reviews', { headers: hdrs() });
+    if (!r.ok) return;
+    const now = Date.now() / 1000;
+    const d = await r.json();
+    S.revs = (d.reviews || []).filter(x => (x.strikes || 0) > 0 || (x.spam_warnings || 0) > 0 || (x.ai_cooldown_until || 0) > now);
+    const shown = S.revs.slice(0, 4);
+    document.getElementById('revMeta').textContent = S.revs.length + ' active (showing ' + shown.length + ')';
+    document.getElementById('revList').innerHTML = shown.length
+      ? shown.map(x =>
+          '<div class="item-row"><span><b>' + esc(x.username) + '</b> <span class="tag v">S:' + (x.strikes || 0) + ' F:' + (x.spam_warnings || 0) + '</span></span>'
+          + '<span class="row">'
+          + '<button class="btn btn-e btn-sm" type="button" data-bcast-u="' + esc(x.username) + '">Broadcast</button>'
+          + '<button class="btn btn-ghost btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="clear_cooldown">Unbench</button>'
+          + '<button class="btn btn-r btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="kick">Kick</button>'
+          + '<button class="btn btn-ghost btn-sm" type="button" data-del-rev="' + esc(x.username) + '">Delete</button>'
+          + '</span></div>'
+        ).join('')
+      : '<div class="item-row"><span style="color:var(--dim)">Queue clear.</span></div>';
+  }
   async function loadReports() { if (!S.data.is_admin) return; const r = await fetch('/api/admin/reports', { headers: hdrs() }); if (!r.ok) return; const d = await r.json(); S.rpts = d.reports || []; document.getElementById('rptMeta').textContent = (d.counts ? d.counts.total : 0) + ' total / ' + (d.counts ? d.counts.pending : 0) + ' pending'; paintReports(); }
   function paintReports() { const f = document.getElementById('rptFilter').value; const list = S.rpts.filter(r => f === 'all' || r.status === f); document.getElementById('rptList').innerHTML = list.length ? list.map(r => '<div class="item-row" style="cursor:pointer" data-open-rpt="' + esc(r.report_id) + '"><span><span class="tag v">' + esc(r.report_id) + '</span> ' + esc(r.reported_against) + '</span><span class="tag ' + (r.status === 'solved' ? 'e' : r.status === 'pending' ? 'r' : 'g') + '">' + esc(r.status) + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No reports.</span></div>'; }
   function openDrawer(id) { const r = S.rpts.find(x => x.report_id === id); if (!r) return; S.activeRpt = r; document.getElementById('dId').textContent = r.report_id; document.getElementById('dMeta').textContent = 'vs @' + r.reported_against + ' • by @' + r.reported_by + ' • ' + ago(r.created_at); document.getElementById('dReason').textContent = r.reason; document.getElementById('dNote').value = r.admin_note || ''; document.getElementById('drawer').classList.remove('hidden'); }
   function closeDrawer() { document.getElementById('drawer').classList.add('hidden'); S.activeRpt = null; }
   async function pollLogs() { if (!S.data.is_admin) return; const r = await fetch('/api/admin/logs?since_id=' + S.lastId, { headers: hdrs() }); if (!r.ok) return; const d = await r.json(); if (d.logs && d.logs.length) { d.logs.forEach(x => { S.logs.push(x); if (x.id > S.lastId) S.lastId = x.id; }); paintLogs(); } }
-  function paintLogs() { const q = (document.getElementById('logQ').value || '').toLowerCase().trim(); const list = S.logs.filter(x => (S.lvl === 'ALL' || x.level === S.lvl) && (!q || x.msg.toLowerCase().indexOf(q) !== -1)); const box = document.getElementById('logBox'); box.innerHTML = list.map(x => '<div><span style="color:var(--dim)">' + esc(x.ts) + '</span> <span class="tag ' + (x.level === 'ERR' ? 'r' : x.level === 'WARN' ? 'g' : 'e') + '">' + esc(x.level) + '</span> ' + esc(x.msg) + '</div>').join(''); box.scrollTop = box.scrollHeight; }
+  function paintLogs() { const q = (document.getElementById('logQ').value || '').toLowerCase().trim(); const list = S.logs.filter(x => (S.lvl === 'ALL' || x.level === S.lvl) && (!q || x.msg.toLowerCase().indexOf(q) !== -1)); const box = document.getElementById('logBox'); box.innerHTML = list.map(x => { const lvl = (x.level || 'INFO').toUpperCase(); const cls = lvl === 'ERR' ? 'log-ERR' : lvl === 'WARN' ? 'log-WARN' : lvl === 'ACT' ? 'log-ACT' : 'log-INFO'; return '<div class="log-line ' + cls + '"><span style="color:var(--dim)">' + esc(x.ts) + '</span> <b>[' + esc(lvl) + ']</b> ' + esc(x.msg) + '</div>'; }).join(''); box.scrollTop = box.scrollHeight; }
   function bind() {
     document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
     document.getElementById('btnRefresh').addEventListener('click', syncAll);
@@ -1456,6 +1607,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       if (t.dataset && t.dataset.kick) return kickUser(t.dataset.kick);
       if (t.dataset && t.dataset.rmAdm) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAll(); }
       if (t.dataset && t.dataset.rmWl) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAll(); }
+      if (t.dataset && t.dataset.bcastU) { return runAct('announce', { message: '📣 Staff ping for @' + t.dataset.bcastU + ': keep prompts & chat clean.' }); }
+      if (t.dataset && t.dataset.delRev) {
+        if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return;
+        const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() });
+        const d = await r.json(); toast(d.message || 'Deleted'); return loadReviews();
+      }
       if (t.dataset && t.dataset.revU && t.dataset.revA) { const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) }); const d = await r.json(); toast(d.message || 'Done'); return loadReviews(); }
       const rpt = t.closest ? t.closest('[data-open-rpt]') : null;
       if (rpt) openDrawer(rpt.dataset.openRpt);
@@ -1542,6 +1699,17 @@ def api_admin_reviews(x_admin_secret: str = Header(default="")):
         return {"reviews": []}
     now = time.time()
     return {"reviews": list(ai_reviews_col.find({"$or": [{"strikes": {"$gt": 0}}, {"spam_warnings": {"$gt": 0}}, {"ai_cooldown_until": {"$gt": now}}]}, {"_id": 0}).sort([("ai_cooldown_until", -1), ("strikes", -1), ("spam_warnings", -1)]).limit(200))}
+
+
+@app.delete("/api/admin/reviews/{username}")
+def api_admin_reviews_delete(username: str, x_admin_secret: str = Header(default="")):
+    verify_admin_token(x_admin_secret)
+    target = (username or "").lstrip("@").strip().lower()
+    if not target:
+        raise HTTPException(status_code=400, detail="USERNAME REQUIRED")
+    if ai_reviews_col is not None:
+        ai_reviews_col.delete_one({"_id": target})
+    return {"status": "ok", "message": f"Deleted review for {username}"}
 
 
 @app.post("/api/admin/reviews/action")
