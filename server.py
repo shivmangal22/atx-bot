@@ -1308,7 +1308,7 @@ CODER_BASE_CSS = r"""
   .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
   .kpi { background: var(--card); border: 1px solid var(--amber-line); border-left: 3px solid var(--hud-green); clip-path: var(--chip-cut); padding: 13px 14px; min-width: 0; position: relative; }
-  .kpi::before { content: "[HUD]"; position: absolute; right: 12px; top: 10px; font-size: 0.62rem; color: var(--hud-amber); opacity: 0.7; }
+  .kpi::before { content: "[💎]"; position: absolute; right: 12px; top: 10px; font-size: 0.62rem; color: var(--hud-amber); opacity: 1; }
   .kpi .k { font-size: 0.66rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
   .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
   .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
@@ -1317,8 +1317,8 @@ CODER_BASE_CSS = r"""
   @media (min-width: 700px) { .card { padding: 16px; } }
   .card-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px dashed rgba(57, 255, 136, 0.22); min-width: 0; }
   .card-h h2 { font-size: 0.9rem; font-weight: 800; color: var(--hud-green); letter-spacing: 0.04em; }
-  .card-h h2::before { content: "// "; color: var(--hud-amber); }
-  .card-h p { font-size: 0.72rem; color: var(--dim); }
+  .card-h h2::before { content: "⌯⌲ "; color: var(--hud-amber); }
+  .card-h p { margin-top:0.5rem; font-size: 0.72rem; color: var(--dim); }
   .lb-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
   @media (min-width: 640px) { .lb-tools { flex-direction: row; align-items: center; } .lb-tools .q-wrap { flex: 1 1 auto; min-width: 0; } .lb-tools .q-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; } }
   .btn { background: var(--hud-green); color: #041008; border: 1px solid var(--hud-green); clip-path: var(--btn-cut); padding: 9px 13px; font: inherit; font-size: 0.76rem; font-weight: 800; cursor: pointer; white-space: nowrap; min-height: 40px; }
@@ -1386,7 +1386,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-top"><span class="dot live"></span><span>XAI</span></div>
-      <div class="brand-sub">[PART01] ATX HUD</div>
+      <div class="brand-sub">ATX Family</div>
     </div>
     <button class="nav-btn active" type="button" data-view="overview">Overview</button>
     <button class="nav-btn" type="button" data-view="commands">Commands</button>
@@ -1402,7 +1402,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
     <section id="view-overview">
       <div class="grid-main">
         <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>Logged GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
+          <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
           <svg id="lineChart" viewBox="0 0 600 228" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
         </div>
         <div class="card" style="margin-bottom:0">
@@ -1412,7 +1412,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div class="legend">
               <span><i class="sw" style="background:var(--hud-green)"></i><b id="legAct">0</b>: Active</span>
               <span><i class="sw" style="background:var(--hud-amber)"></i><b id="legDead">0</b>: Inactive</span>
-              <span><i class="sw" style="background:var(--hud-rose)"></i><b id="legOut">0</b>: Removed/Left</span>
+              <span><i class="sw" style="background:var(--hud-rose)"></i><b id="legOut">0</b> : Removed/Left</span>
             </div>
           </div>
         </div>
@@ -1420,7 +1420,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
 
       <div class="grid-main" style="margin-top:14px">
         <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Weekly Leaderboard (Messages)</h2><p>Resets Tuesday 5:00PM IST</p></div></div>
+          <div class="card-h"><div><h2>Weekly Leaderboard (Messages)</h2><p>Resets Tues 5:00PM IST</p></div></div>
           <div class="lb-tools">
             <div class="q-wrap"><input id="qSearch" placeholder="Search username..."></div>
             <div class="q-actions">
@@ -1572,7 +1572,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
   <aside class="sidebar auth-only hidden" id="sidebar">
     <div class="brand">
       <div class="brand-top"><span class="dot" id="led"></span><span>XAI</span></div>
-      <div class="brand-sub">[ROOT] HUD</div>
+      <div class="brand-sub">Admins ATX</div>
     </div>
     <button class="nav-btn active" type="button" data-view="ops">Operations</button>
     <button class="nav-btn" type="button" data-view="roster">Lists</button>
@@ -1594,7 +1594,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
 
       <section id="view-ops">
         <div class="card">
-          <div class="card-h"><div><h2>Connecting Plato</h2><p id="bridgeMeta">Standby</p></div><div class="row"><span class="tag d" id="hostTag">Offline</span><button class="btn btn-ghost btn-sm" type="button" id="btnLock">Forgot Me</button></div></div>
+          <div class="card-h"><div><h2>Plato GC </h2><p id="bridgeMeta">Standby</p></div><div class="row"><span class="tag d" id="hostTag">Offline</span><button class="btn btn-ghost btn-sm" type="button" id="btnLock">Forgot Me</button></div></div>
           <div id="qBar" class="tag v hidden" style="margin-bottom:10px"></div>
           <div class="grid-2">
             <button class="btn btn-ghost" type="button" id="actSync">Sync Members List</button>
@@ -1604,7 +1604,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
 
         <div class="grid-2">
           <div class="card" style="margin-bottom:0">
-            <div class="card-h"><div><h2>Broadcast</h2><p>Send announcement to GC</p></div></div>
+            <div class="card-h"><div><h2>Bot Announcement</h2><p>Send announcement to GC directly</p></div></div>
             <label class="field-lbl" for="annIn">Message</label>
             <div class="row"><div class="grow"><input id="annIn" placeholder="Announce in GC as ATXBot..."></div><button class="btn" type="button" id="btnAnn">Send</button></div>
           </div>
@@ -1623,8 +1623,8 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="card" style="margin-top:14px">
           <div class="card-h"><div><h2>Plato ID change</h2><p>Merge existing records into new username and delete previous record</p></div></div>
           <div class="row">
-            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Prev Username..."></div>
-            <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="New Username..."></div>
+            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Prev ID..."></div>
+            <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="New ID..."></div>
             <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnMergeUser">Merge Now</button></div>
           </div>
         </div>
@@ -1892,7 +1892,7 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
                 updates["link_warnings"] = 0
             members_col.update_one({"_id": key}, {"$set": updates})
         if payload.announce_on_success and payload.reason == "link_spam":
-            msg = f"🚫 {username} has been kicked from the GC for repeatedly sending links."
+            msg = f"{username} has been kicked from the GC for repeatedly sending links 😠"
             enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
         return {"status": "kicked", "username": username}
     return {"status": "not_kicked", "username": username}
