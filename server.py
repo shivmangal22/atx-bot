@@ -1123,7 +1123,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"📈 Here is {doc['username']}{exited}'s 𝐀𝐓𝐗 stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} 💫\nOverall: {doc.get('total_msgs', 0)} msgs 🔥", None
+        return f"📈 {doc['username']}{exited}'s 𝐀𝐓𝐗 stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} ◈ Overall: {doc.get('total_msgs', 0)} msgs 🔥\nVisit https://bot-atxfamily.onrender.com for more insights 💡", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1341,7 +1341,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="grid-main">
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>Logged GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
-          <svg id="lineChart" viewBox="0 0 600 220" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
+          <svg id="lineChart" viewBox="0 0 600 228" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
         </div>
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>GC Chart (24h)</h2><p>Active vs Inactive</p></div><span class="tag e" id="pulseTag">0% Active</span></div>
@@ -1429,15 +1429,15 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
     const labels = (series || []).map(x => x.label || '');
     document.getElementById('total7dTag').textContent = vals.reduce((a, b) => a + b, 0) + ' msgs';
     if (!vals.length) { svg.innerHTML = ''; return; }
-    const maxV = Math.max(1, ...vals), padL = 26, padR = 26, padT = 28, padB = 34, W = 600, H = 220;
+    const maxV = Math.max(1, ...vals), padL = 28, padR = 28, padT = 32, padB = 34, W = 600, H = 228;
     const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]);
     const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
     const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z';
     svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.34"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(56,189,248,0.22)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#22d3ee" stroke-width="2.5"/>' + pts.map((p, i) => {
       const anchor = i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'middle');
-      const valY = p[1] < padT + 10 ? (p[1] + 18) : (p[1] - 10);
+      const valY = (p[1] - 11).toFixed(1);
       return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#34d399"/>'
-        + '<text x="' + p[0].toFixed(1) + '" y="' + valY.toFixed(1) + '" fill="#eef6ff" font-size="11" font-weight="700" text-anchor="' + anchor + '">' + esc(p[2]) + '</text>'
+        + '<text x="' + p[0].toFixed(1) + '" y="' + valY + '" fill="#eef6ff" font-size="11" font-weight="700" text-anchor="' + anchor + '">' + esc(p[2]) + '</text>'
         + '<text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#7c91ab" font-size="11" text-anchor="' + anchor + '">' + esc(p[3]) + '</text>';
     }).join('');
   }
