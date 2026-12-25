@@ -53,8 +53,6 @@ LINK_PATTERNS = re.compile(
     r"https?://\S+|www\.\S+|"
     r"\b(?:plato\.app|t\.me|telegram\.me|discord\.gg|discordapp\.com/invite|chat\.whatsapp\.com|instagram\.com|youtu\.be|youtube\.com|vm\.tiktok\.com)/\S*|"
     r"\b[a-z0-9][a-z0-9\-]{1,61}\.(?:com|net|org|io|me|gg|app|xyz|info|ly|link|co|in|tv|be)\b(?:/\S*)?|"
-    r"\bjoin\s+(?:season\s+\d+|group\s*link|werewolf|brawlbots|pool|mancala|[a-z0-9_\-]+\s*!)|"
-    r"\bgo\s+to\s+game\b|"
     r"\blink'?s?\s*only\b"
     r")",
     flags=re.IGNORECASE,
@@ -272,6 +270,11 @@ def invalidate_config_cache():
         _config_cache = None
 
 
+def is_ignored_sender(sender: str) -> bool:
+    low = (sender or "").strip().lower()
+    return not low or low in ("member", BOT_NAME.lower(), *BOT_ALIASES)
+
+
 def detect_link_in_event(text: str, has_link_card: bool = False) -> bool:
     if has_link_card:
         return True
@@ -380,9 +383,9 @@ def enforce_ai_moderation(username: str, text: str) -> tuple[bool, str | None]:
 
 
 def track_and_warn_message_spam(sender: str, text: str) -> str | None:
-    key = (sender or "").lower().strip()
-    if not key or key == "member":
+    if is_ignored_sender(sender):
         return None
+    key = sender.lower().strip()
     cleaned = (text or "").strip()
     if not cleaned:
         return None
@@ -420,11 +423,11 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SPAM ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
 def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple[str | None, dict | None]:
-    if not sender or sender == "Member":
+    if is_ignored_sender(sender):
         return None, None
     if is_admin(sender):
         return None, None
@@ -457,7 +460,7 @@ def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple
             "announce_on_success": True,
         }
     return (
-        f"@{sender} 𝘄𝗮𝗿𝗻𝗶𝗻𝗴 #{new_warns}😠⚠️\n\n𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
+        f"@{sender} warning #{new_warns}\n𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
         None,
     )
 
@@ -1772,7 +1775,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
     const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; });
     document.getElementById('rosterBody').innerHTML = rows.map((m, i) => {
       const inGc = m.in_gc !== false, lw = m.link_warnings || 0;
-      return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td>' + (m.spam_warnings || 0) + '</td><td><span class="tag ' + (lw >= 4 ? 'r' : lw > 0 ? 'g' : 'd') + '">' + lw + '/3</span></td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td><td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td></tr>';
+      return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td>' + (m.spam_warnings || 0) + '</td><td><span class="tag ' + (lw >= 2 ? 'r' : lw > 0 ? 'g' : 'd') + '">' + lw + '/3</span></td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td><td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td></tr>';
     }).join('');
   }
   function paintRoleTables() {
