@@ -1092,7 +1092,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n\nhop in asap & hold turn 1, I'll forfeit.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1123,7 +1123,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"Here is {doc['username']}{exited}'s ATX stats (weekly + lifetime)📈💎\n\nMessages this week: {doc.get('weekly_msgs', 0)} ⋮⋮ Overall: {doc.get('total_msgs', 0)} msgs 🔥💫", None
+        return f"📈 Here is {doc['username']}{exited}'s 𝐀𝐓𝐗 stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} 💫\nOverall: {doc.get('total_msgs', 0)} msgs 🔥", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1148,7 +1148,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return f"🛑 Daily report quota full ({rlim}/{rlim}). Resets 5:30 AM IST.", None
         rid, now = next_report_id(), time.time()
         reports_col.insert_one({"_id": rid, "report_id": rid, "reported_by": sender, "reported_against": target, "reason": reason, "status": "pending", "admin_note": "", "handled_by": "", "created_at": now, "updated_at": now})
-        return f"🗂️ Logged {rid} against @{target} [You have used {used}/{rlim}]\n\nTrack by: !myreport {rid}", None
+        return f"🗂️ Logged {rid} against @{target} [You have used {used}/{rlim}]\n\n💡 Track by: !myreport {rid}", None
     if cmd == "myreport":
         if reports_col is None:
             return "Blame owner and try again.", None
@@ -1159,8 +1159,8 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return random.choice(INVALID_REPORT_REPLIES).format(rid=arg.strip()), None
         st_label, st_emoji, _ = REPORT_STATUS_META.get(doc.get("status", "pending"), ("Pending", "⏳", "warn"))
         note = (doc.get("admin_note") or "").strip()
-        note_line = f"\n✪ {note}" if note else ""
-        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} ⋮⋮ {note_line}", None
+        note_line = f"\n🛡️ {note} 📝" if note else ""
+        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} {note_line}", None
     if cmd == "review":
         if not is_admin(sender):
             return "Staff only.", None
