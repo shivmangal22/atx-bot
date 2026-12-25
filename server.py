@@ -400,7 +400,7 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SPAM ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
 def contains_sensitive_leak(output_text: str) -> bool:
@@ -1092,14 +1092,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 Today's Quest: {cnt}x {title} [{used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {cnt}x {title} [𝗨𝘀𝗲𝗱: {used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
             return syntax_reply("!limit [@username]", "Checks remaining daily AI credits and bench timer."), None
         used, cd = get_user_ai_usage(target), get_ai_cooldown_remaining(target)
-        bench = f" • bench ~{max(1, cd // 60)}m" if cd > 0 else ""
-        return f"📊 {target}: {used}/{ai_limit} AI credits used\n({max(0, ai_limit - used)} left, resets 1:30PM IST){bench}", None
+        bench = f" ◈ banned ~{max(1, cd // 60)}m" if cd > 0 else ""
+        return f"📊 {target}: {used}/{ai_limit} AI credits used\n({max(0, ai_limit - used)} left, resets 1:30PM IST)\n{bench}", None
     if cmd == "toplw":
         if arg:
             return syntax_reply("!toplw", "Shows the Top 10 yappers from last week."), None
@@ -1341,7 +1341,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="grid-main">
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>Logged GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
-          <svg id="lineChart" viewBox="0 0 600 210" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
+          <svg id="lineChart" viewBox="0 0 600 220" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
         </div>
         <div class="card" style="margin-bottom:0">
           <div class="card-h"><div><h2>GC Chart (24h)</h2><p>Active vs Inactive</p></div><span class="tag e" id="pulseTag">0% Active</span></div>
@@ -1429,11 +1429,17 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
     const labels = (series || []).map(x => x.label || '');
     document.getElementById('total7dTag').textContent = vals.reduce((a, b) => a + b, 0) + ' msgs';
     if (!vals.length) { svg.innerHTML = ''; return; }
-    const maxV = Math.max(1, ...vals), padL = 36, padR = 16, padT = 16, padB = 34, W = 600, H = 210;
+    const maxV = Math.max(1, ...vals), padL = 26, padR = 26, padT = 28, padB = 34, W = 600, H = 220;
     const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]);
     const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
     const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z';
-    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.34"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(56,189,248,0.22)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#22d3ee" stroke-width="2.5"/>' + pts.map(p => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#34d399"/><text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#7c91ab" font-size="11" text-anchor="middle">' + esc(p[3]) + '</text>').join('');
+    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.34"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(56,189,248,0.22)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#22d3ee" stroke-width="2.5"/>' + pts.map((p, i) => {
+      const anchor = i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'middle');
+      const valY = p[1] < padT + 10 ? (p[1] + 18) : (p[1] - 10);
+      return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#34d399"/>'
+        + '<text x="' + p[0].toFixed(1) + '" y="' + valY.toFixed(1) + '" fill="#eef6ff" font-size="11" font-weight="700" text-anchor="' + anchor + '">' + esc(p[2]) + '</text>'
+        + '<text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#7c91ab" font-size="11" text-anchor="' + anchor + '">' + esc(p[3]) + '</text>';
+    }).join('');
   }
   function drawDonut(act24, dead24, outCnt) {
     const svg = document.getElementById('donutChart');
@@ -1555,7 +1561,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="card" style="margin-top:14px">
           <div class="card-h"><div><h2>Plato ID change</h2><p>Merge existing records into new username and delete previous record</p></div></div>
           <div class="row">
-            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Old Username..."></div>
+            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Prev Username..."></div>
             <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="New Username..."></div>
             <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnMergeUser">Merge Now</button></div>
           </div>
