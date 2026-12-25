@@ -459,7 +459,7 @@ def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple
             "announce_on_success": True,
         }
     return (
-        f"Warning #{new_warns} to @{sender} ⚠️\n\nLinks & Game/Group invites are not allowed!"
+        f"Warning #{new_warns} to @{sender} ⚠️\n\nLinks & Game/Group invites are not allowed!",
         None,
     )
 
