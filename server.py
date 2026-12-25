@@ -1331,7 +1331,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
   </aside>
   <main class="main">
     <div class="kpi-row">
-      <div class="kpi"><div class="k">Active</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
+      <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
       <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
       <div class="kpi"><div class="k">Inactive/0 Msgs</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
       <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
@@ -1518,7 +1518,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     <div id="adminApp" class="hidden">
       <div class="kpi-row">
-        <div class="kpi"><div class="k">Active</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
+        <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
         <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
         <div class="kpi"><div class="k">Inactive</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
         <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
