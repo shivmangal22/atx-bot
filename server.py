@@ -1123,7 +1123,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"📈 {doc['username']}{exited}'s 𝐀𝐓𝐗 stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} ◈ Overall: {doc.get('total_msgs', 0)} msgs 🔥\nVisit https://bot-atxfamily.onrender.com for more insights 💡", None
+        return f"📈{doc['username']}{exited}'s 𝐀𝐓𝐗 stats(weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})🔥\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1163,7 +1163,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} {note_line}", None
     if cmd == "review":
         if not is_admin(sender):
-            return "Staff only.", None
+            return "This command is Staff only 🛡️ Look at yourself first 🤗", None
         c = get_report_counts()
         return f"🗂️ Total Filed Reports: {c['total']}\n\nSolved: {c['solved']} 🛡️ Pending: {c['pending']} 🛡️ Taking Action: {c['taking_action']} 🛡️ Useless: {c['useless']}", None
     if cmd in BOT_ALIASES:
@@ -1184,7 +1184,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         a, b = names[0], names[1]
         score = sum(ord(c) * (i + 1) for i, c in enumerate("".join(sorted([a.lower(), b.lower()])))) % 101
         vibe = SHIP_VIBES[0] if score == 0 else SHIP_VIBES[(score - 1) // 5 + 1]
-        return f"{a} 💞 {b} = {score}% 😍💌💘💝\n\nThe Vibe: {vibe}", None
+        return f"{a} 💞 {b} = {score}% 😍💌💝\n\nThe Vibe: {vibe}", None
     if cmd == "rizz":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1512,9 +1512,9 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="brand-top"><span class="dot" id="led"></span><span>XAI</span></div>
       <div class="brand-sub">Restricted Control</div>
     </div>
-    <button class="nav-btn active" type="button" data-view="ops">01. Operations</button>
-    <button class="nav-btn" type="button" data-view="roster">02. Roster</button>
-    <button class="nav-btn" type="button" data-view="commands">03. Staff Cmds</button>
+    <button class="nav-btn active" type="button" data-view="ops">Operations</button>
+    <button class="nav-btn" type="button" data-view="roster">Lists</button>
+    <button class="nav-btn" type="button" data-view="commands">Staff Cmds</button>
   </aside>
   <main class="main" id="mainWrap">
     <div class="card" id="authBox" style="max-width:420px;width:100%;margin:0 auto">
@@ -1622,8 +1622,8 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div class="row" style="align-self:flex-end"><button class="btn" type="button" id="btnAddAdm">+ Admin</button><button class="btn btn-e" type="button" id="btnAddWl">+ Whitelist</button></div>
           </div>
           <div class="grid-2">
-            <div><div class="field-lbl">Admins</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Admin</th><th>Action</th></tr></thead><tbody id="admRows"></tbody></table></div></div>
-            <div><div class="field-lbl">Whitelisted</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Shielded</th><th>Action</th></tr></thead><tbody id="wlRows"></tbody></table></div></div>
+            <div><div class="field-lbl">Admins</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Admins</th><th>Action</th></tr></thead><tbody id="admRows"></tbody></table></div></div>
+            <div><div class="field-lbl">Whitelisted</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Whitelisted</th><th>Action</th></tr></thead><tbody id="wlRows"></tbody></table></div></div>
           </div>
         </div>
       </section>
@@ -1754,7 +1754,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
     if (t.dataset && t.dataset.kick) return kickUser(t.dataset.kick);
     if (t.dataset && t.dataset.rmAdm) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAdmin(); }
     if (t.dataset && t.dataset.rmWl) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAdmin(); }
-    if (t.dataset && t.dataset.bcastU) return runAct('announce', { message: '📣 @' + t.dataset.bcastU + ': keep prompts & chat clean.' });
+    if (t.dataset && t.dataset.bcastU) return runAct('announce', { message: '📣 @' + t.dataset.bcastU + ': Please keep prompts & chat clean.' });
     if (t.dataset && t.dataset.delRev) { if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return; const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() }); const d = await r.json(); toast(d.message || 'Deleted'); return loadReviews(); }
     if (t.dataset && t.dataset.revU && t.dataset.revA) { const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) }); const d = await r.json(); toast(d.message || 'Done'); return loadReviews(); }
     const rpt = t.closest ? t.closest('[data-open-rpt]') : null;
