@@ -30,7 +30,7 @@ DEFAULT_DAILY_AI_LIMIT = 40
 DEFAULT_DAILY_QUEST_USER_LIMIT = 3
 DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC = 90.0
 DEFAULT_DAILY_REPORT_USER_LIMIT = 3
-LINK_WARN_LIMIT = 5
+LINK_WARN_LIMIT = 3
 
 MAX_MSG_CHARS = 250
 MAX_LINE_BREAKS = 3
@@ -457,7 +457,7 @@ def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple
             "announce_on_success": True,
         }
     return (
-        f"@{sender} ⚠️ 𝘄𝗮𝗿𝗻𝗶𝗻𝗴 #{new_warns}\n\n𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
+        f"@{sender} 𝘄𝗮𝗿𝗻𝗶𝗻𝗴 #{new_warns}😠⚠️\n\n𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
         None,
     )
 
@@ -1155,7 +1155,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {cnt}x {title} [𝗨𝘀𝗲𝗱: {used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {cnt}x {title} [𝗨𝘀𝗲𝗱: {used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1186,7 +1186,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"📈 Here is {doc['username']}{exited}'s 𝐀𝐓𝐗 stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} 💫\nOverall: {doc.get('total_msgs', 0)} msgs 🔥\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
+        return f"📈{doc['username']}{exited}'s stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1308,7 +1308,7 @@ CODER_BASE_CSS = r"""
   .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
   .kpi { background: var(--card); border: 1px solid var(--amber-line); border-left: 3px solid var(--hud-green); clip-path: var(--chip-cut); padding: 13px 14px; min-width: 0; position: relative; }
-  .kpi::before { content: "[💎]"; position: absolute; right: 12px; top: 10px; font-size: 0.62rem; color: var(--hud-amber); opacity: 1; }
+  .kpi::before { content: "💎"; position: absolute; right: 12px; top: 10px; font-size: 0.62rem; color: var(--hud-amber); opacity: 1; }
   .kpi .k { font-size: 0.66rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
   .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
   .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
