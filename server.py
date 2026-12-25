@@ -30,6 +30,7 @@ DEFAULT_DAILY_AI_LIMIT = 40
 DEFAULT_DAILY_QUEST_USER_LIMIT = 3
 DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC = 90.0
 DEFAULT_DAILY_REPORT_USER_LIMIT = 3
+LINK_WARN_LIMIT = 5
 
 MAX_MSG_CHARS = 250
 MAX_LINE_BREAKS = 3
@@ -46,6 +47,18 @@ SPAM_WINDOW_SEC = 8.0
 SPAM_BURST_LIMIT = 5
 SPAM_REPEAT_WORD_LIMIT = 3
 SPAM_WARN_COOLDOWN_SEC = 25.0
+
+LINK_PATTERNS = re.compile(
+    r"("
+    r"https?://\S+|www\.\S+|"
+    r"\b(?:plato\.app|t\.me|telegram\.me|discord\.gg|discordapp\.com/invite|chat\.whatsapp\.com|instagram\.com|youtu\.be|youtube\.com|vm\.tiktok\.com)/\S*|"
+    r"\b[a-z0-9][a-z0-9\-]{1,61}\.(?:com|net|org|io|me|gg|app|xyz|info|ly|link|co|in|tv|be)\b(?:/\S*)?|"
+    r"\bjoin\s+(?:season\s+\d+|group\s*link|werewolf|brawlbots|pool|mancala|[a-z0-9_\-]+\s*!)|"
+    r"\bgo\s+to\s+game\b|"
+    r"\blink'?s?\s*only\b"
+    r")",
+    flags=re.IGNORECASE,
+)
 
 HIGH_DEMAND_FALLBACKS = [
     "📡 Queue is stacked like rush hour—give my brain 10 seconds and ping again.",
@@ -234,6 +247,7 @@ user_msg_times: dict[str, deque] = {}
 user_recent_words: dict[str, deque] = {}
 user_spam_warn_ts: dict[str, float] = {}
 user_ai_loop_hist: dict[str, deque] = {}
+pending_auto_kicks: set[str] = set()
 
 rate_profile_lock = threading.Lock()
 user_rate_profile_success_ts: dict[str, list[float]] = {}
@@ -256,6 +270,12 @@ def invalidate_config_cache():
     global _config_cache
     with _config_cache_lock:
         _config_cache = None
+
+
+def detect_link_in_event(text: str, has_link_card: bool = False) -> bool:
+    if has_link_card:
+        return True
+    return bool(text and LINK_PATTERNS.search(text))
 
 
 def get_rate_profile_quota_status(username: str, now_ts: float | None = None) -> tuple[bool, int, int]:
@@ -400,7 +420,48 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SPAM ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+
+
+def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple[str | None, dict | None]:
+    if not sender or sender == "Member":
+        return None, None
+    # Admins are silently allowed to send links without any warning or message.
+    if is_admin(sender):
+        return None, None
+    if not detect_link_in_event(text, has_link_card):
+        return None, None
+    key = sender.lower().strip()
+    now = time.time()
+    new_warns = 1
+    if members_col is not None:
+        doc = members_col.find_one_and_update(
+            {"_id": key},
+            {
+                "$set": {"username": sender, "last_link_at": now, "in_gc": True},
+                "$inc": {"link_warnings": 1},
+                "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": now, "spam_warnings": 0},
+            },
+            upsert=True,
+            return_document=True,
+        ) or {}
+        new_warns = int(doc.get("link_warnings", 1))
+    if new_warns >= LINK_WARN_LIMIT:
+        with spam_lock:
+            if key in pending_auto_kicks:
+                return None, None
+            pending_auto_kicks.add(key)
+        # Do NOT announce before kicking; client reports /kick_result after kick finishes.
+        return None, {
+            "type": "kick",
+            "targets": [sender],
+            "reason": "link_spam",
+            "announce_on_success": True,
+        }
+    return (
+        f"Warning #{new_warns} to @{sender} ⚠️\n\nLinks & Game/Group invites are not allowed!"
+        None,
+    )
 
 
 def contains_sensitive_leak(output_text: str) -> bool:
@@ -496,7 +557,7 @@ def _consume_daily_usage(username: str, limit: int, cache: dict, lock: threading
                 {"_id": key},
                 {
                     "$set": {"username": username, field_key: day_key, field_val: nxt, "in_gc": True},
-                    "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": time.time()},
+                    "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": time.time(), "link_warnings": 0},
                 },
                 upsert=True,
             )
@@ -722,7 +783,7 @@ def ensure_db_initialized_and_check_reset(allow_announce: bool = True):
         if cfg.get("last_reset_ts", 0) < reset_b:
             _flush_pending_before_weekly_reset()
             snap = _capture_last_week_top10_snapshot(reset_b, now_ts)
-            members_col.update_many({}, {"$set": {"weekly_msgs": 0}})
+            members_col.update_many({}, {"$set": {"weekly_msgs": 0, "link_warnings": 0}})
             updates.update({"last_reset_ts": reset_b, "last_week_top10": snap})
             if allow_announce and snap.get("entries"):
                 updates["last_week_top10_announced_ts"] = reset_b
@@ -913,7 +974,9 @@ def score_profile_review(username: str, p: dict, image_b64: str = "") -> str:
 
 
 class ChatEvent(BaseModel):
-    device_id: str; sender: str; text: str; is_trigger: bool = False
+    device_id: str; sender: str; text: str; is_trigger: bool = False; has_link_card: bool = False
+class KickResultPayload(BaseModel):
+    device_id: str = ""; username: str; kicked: bool = False; reason: str = "manual"; announce_on_success: bool = False
 class MemberSyncPayload(BaseModel):
     device_id: str; members: list[str]; is_complete: bool = True
 class ProfileRatingPayload(BaseModel):
@@ -926,6 +989,8 @@ class RoleOpPayload(BaseModel):
     op: str; target: str = ""
 class MergeUserPayload(BaseModel):
     previous_username: str; new_username: str
+class LinkWarnPayload(BaseModel):
+    username: str; action: str = "reset"; warnings: int = 0
 class QuestPayload(BaseModel):
     op: str = "set"; game: str = ""; num_games: int = 2; min_players: int | None = None; in_gc: bool = True
 class SettingsPayload(BaseModel):
@@ -1132,7 +1197,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         target = parse_single_username(arg) if arg else None
         if not target:
             return syntax_reply("!kick @username", "Staff command to remove a member from the GC."), None
-        return f"Trying to remove {target} 🫡\n\nThe action may take a few mins, please wait!", {"type": "kick", "targets": [target]}
+        return f"Trying to remove {target} 🫡\n\nThe action may take a few mins, please wait!", {"type": "kick", "targets": [target], "reason": "manual", "announce_on_success": False}
     if cmd == "report":
         if reports_col is None:
             return "Security sleeping 😴", None
@@ -1568,6 +1633,16 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
 
         <div class="card">
+          <div class="card-h"><div><h2>Link Warnings</h2><p>Weekly max 5 before auto-kick</p></div></div>
+          <div class="row">
+            <div class="grow"><label class="field-lbl" for="lwUser">Username</label><input id="lwUser" placeholder="Username..."></div>
+            <div style="width:120px"><label class="field-lbl" for="lwVal">Warnings</label><input id="lwVal" type="number" min="0" max="5" value="0"></div>
+            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnSetLw">Set</button></div>
+            <div style="align-self:flex-end"><button class="btn btn-ghost" type="button" id="btnResetLw">Reset 0</button></div>
+          </div>
+        </div>
+
+        <div class="card">
           <div class="card-h"><div><h2>Limits &amp; Mode</h2><p>Runtime quotas &amp; maintenance toggle</p></div></div>
           <div class="grid-4" style="margin-bottom:10px">
             <div><label class="field-lbl" for="lAi">AI / Day</label><input id="lAi" type="number"></div>
@@ -1582,10 +1657,10 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
         </div>
 
         <div class="card">
-          <div class="card-h"><div><h2>Reset Quotas</h2><p>Clear daily or 6h counters</p></div></div>
+          <div class="card-h"><div><h2>Reset Quotas</h2><p>Clear daily, 6h, or weekly link counters</p></div></div>
           <div class="row">
             <div class="grow"><label class="field-lbl" for="rstUser">Handle</label><input id="rstUser" placeholder="Blank = all users"></div>
-            <div class="grow"><label class="field-lbl" for="rstKind">Quota Type</label><select id="rstKind"><option value="all">All</option><option value="rateprofile">Theme (6h)</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option></select></div>
+            <div class="grow"><label class="field-lbl" for="rstKind">Quota Type</label><select id="rstKind"><option value="all">All</option><option value="rateprofile">Theme (6h)</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option><option value="links">Link Warns</option></select></div>
             <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnRst">Reset</button></div>
           </div>
         </div>
@@ -1612,7 +1687,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
               <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
             </div>
           </div>
-          <div class="tbl-wrap"><table><thead><tr><th class="sticky-col"># Username</th><th>Status</th><th>Weekly</th><th>Lifetime</th><th>Flags</th><th>Last Seen</th><th>Action</th></tr></thead><tbody id="rosterBody"></tbody></table></div>
+          <div class="tbl-wrap"><table><thead><tr><th class="sticky-col"># Username</th><th>Status</th><th>Weekly</th><th>Lifetime</th><th>Flags</th><th>Link Warns</th><th>Last Seen</th><th>Action</th></tr></thead><tbody id="rosterBody"></tbody></table></div>
         </div>
 
         <div class="card">
@@ -1698,7 +1773,10 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
   function paintRoster() {
     const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
     const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; });
-    document.getElementById('rosterBody').innerHTML = rows.map((m, i) => { const inGc = m.in_gc !== false; return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td>' + (m.spam_warnings || 0) + '</td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td><td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td></tr>'; }).join('');
+    document.getElementById('rosterBody').innerHTML = rows.map((m, i) => {
+      const inGc = m.in_gc !== false, lw = m.link_warnings || 0;
+      return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td>' + (m.spam_warnings || 0) + '</td><td><span class="tag ' + (lw >= 4 ? 'r' : lw > 0 ? 'g' : 'd') + '">' + lw + '/5</span></td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td><td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td></tr>';
+    }).join('');
   }
   function paintRoleTables() {
     document.getElementById('admRows').innerHTML = (S.data.admins || []).map(u => '<tr><td>' + esc(u) + '</td><td><button class="btn btn-r btn-sm" type="button" data-rm-adm="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
@@ -1735,6 +1813,18 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
     const r = await fetch('/api/admin/merge_user', { method: 'POST', headers: hdrs(), body: JSON.stringify({ previous_username: prevU, new_username: newU }) });
     const d = await r.json(); if (!r.ok) return toast(d.detail || 'Merge failed');
     document.getElementById('mergePrev').value = ''; document.getElementById('mergeNew').value = ''; toast(d.message || 'Merged'); syncAdmin();
+  });
+  document.getElementById('btnSetLw').addEventListener('click', async () => {
+    const u = document.getElementById('lwUser').value.replace(/^@/, '').trim(), w = +document.getElementById('lwVal').value || 0;
+    if (!u) return toast('Enter username');
+    const r = await fetch('/api/admin/link_warnings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: u, action: 'set', warnings: w }) });
+    const d = await r.json(); if (!r.ok) return toast(d.detail || 'Failed'); toast(d.message || 'Updated'); syncAdmin();
+  });
+  document.getElementById('btnResetLw').addEventListener('click', async () => {
+    const u = document.getElementById('lwUser').value.replace(/^@/, '').trim();
+    if (!u) return toast('Enter username');
+    const r = await fetch('/api/admin/link_warnings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: u, action: 'reset', warnings: 0 }) });
+    const d = await r.json(); if (!r.ok) return toast(d.detail || 'Failed'); toast(d.message || 'Reset'); syncAdmin();
   });
   document.getElementById('btnSaveQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: document.getElementById('qGame').value.trim(), num_games: +document.getElementById('qCnt').value || 2, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' }) }); toast('Saved'); syncAdmin(); });
   document.getElementById('btnClearQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAdmin(); });
@@ -1784,6 +1874,31 @@ def admin_dashboard_ui():
 def health():
     tracked = members_col.count_documents({"in_gc": {"$ne": False}}) if members_col is not None else 0
     return {"status": "online", "bot": BOT_NAME, "mongo_connected": members_col is not None, "tracked_members_in_gc": tracked, "buffered_users": len(pending_updates)}
+
+
+@app.post("/kick_result")
+def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="")):
+    if BOT_SECRET and x_bot_secret != BOT_SECRET:
+        raise HTTPException(status_code=401, detail="Invalid secret")
+    if payload.device_id:
+        active_host["device_id"], active_host["last_seen"] = payload.device_id, time.time()
+    username = (payload.username or "").lstrip("@").strip()
+    if not username:
+        return {"status": "ignored"}
+    key = username.lower()
+    with spam_lock:
+        pending_auto_kicks.discard(key)
+    if payload.kicked:
+        if members_col is not None:
+            updates = {"in_gc": False, "removed_at": time.time()}
+            if payload.reason == "link_spam":
+                updates["link_warnings"] = 0
+            members_col.update_one({"_id": key}, {"$set": updates})
+        if payload.announce_on_success and payload.reason == "link_spam":
+            msg = f"🚫 {username} has been kicked from the GC for repeatedly sending links (5/5 warnings). Link warning count reset to 0."
+            enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
+        return {"status": "kicked", "username": username}
+    return {"status": "not_kicked", "username": username}
 
 
 @app.post("/rate_profile_result")
@@ -1860,6 +1975,7 @@ def api_admin_desk(x_admin_secret: str = Header(default="")):
                 "ai_used": int(m.get("ai_daily_used", 0)) if m.get("ai_day_key") == ai_day else 0,
                 "quest_used": int(m.get("quest_daily_used", 0)) if m.get("quest_day_key") == q_day else 0,
                 "spam_warnings": int(m.get("spam_warnings", 0)),
+                "link_warnings": int(m.get("link_warnings", 0)),
             })
     now = time.time()
     return {
@@ -1876,6 +1992,30 @@ def api_admin_desk(x_admin_secret: str = Header(default="")):
         "pending_actions": get_pending_actions_summary(),
         "daily_7d": get_daily_series_7d(), "members": members, "buffered_updates": len(pending_updates),
     }
+
+
+@app.post("/api/admin/link_warnings")
+def api_admin_link_warnings(payload: LinkWarnPayload, x_admin_secret: str = Header(default="")):
+    verify_admin_token(x_admin_secret)
+    if members_col is None:
+        raise HTTPException(status_code=503, detail="MONGODB NOT CONNECTED")
+    target = (payload.username or "").lstrip("@").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="USERNAME REQUIRED")
+    key = target.lower()
+    val = 0 if payload.action == "reset" else max(0, min(LINK_WARN_LIMIT, int(payload.warnings)))
+    members_col.update_one(
+        {"_id": key},
+        {
+            "$set": {"username": target, "link_warnings": val},
+            "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": 0.0, "in_gc": True, "spam_warnings": 0},
+        },
+        upsert=True,
+    )
+    if val < LINK_WARN_LIMIT:
+        with spam_lock:
+            pending_auto_kicks.discard(key)
+    return {"status": "ok", "message": f"Link warnings for {target} set to {val}/{LINK_WARN_LIMIT}"}
 
 
 @app.post("/api/admin/merge_user")
@@ -1902,6 +2042,7 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
     merged_weekly = int(new_doc.get("weekly_msgs", 0)) + int(prev_doc.get("weekly_msgs", 0))
     merged_total = int(new_doc.get("total_msgs", 0)) + int(prev_doc.get("total_msgs", 0))
     merged_spam = int(new_doc.get("spam_warnings", 0)) + int(prev_doc.get("spam_warnings", 0))
+    merged_links = min(LINK_WARN_LIMIT, int(new_doc.get("link_warnings", 0)) + int(prev_doc.get("link_warnings", 0)))
     merged_seen = max(float(new_doc.get("last_seen", 0.0)), float(prev_doc.get("last_seen", 0.0)))
     merged_in_gc = bool(new_doc.get("in_gc", True) is not False or prev_doc.get("in_gc", True) is not False)
 
@@ -1909,7 +2050,8 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
         {"_id": new_key},
         {"$set": {
             "username": new_doc.get("username") or new_raw,
-            "weekly_msgs": merged_weekly, "total_msgs": merged_total, "spam_warnings": merged_spam,
+            "weekly_msgs": merged_weekly, "total_msgs": merged_total,
+            "spam_warnings": merged_spam, "link_warnings": merged_links,
             "last_seen": merged_seen, "in_gc": merged_in_gc,
             "merged_from": prev_doc.get("username") or prev_raw, "merged_at": time.time(),
         }},
@@ -2013,7 +2155,7 @@ def api_admin_reviews_action(payload: ReviewActionPayload, x_admin_secret: str =
         enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(payload.note.strip() or f"📣 Staff ping for @{target}: keep prompts & chat clean.", use_prefix=False)})
         return {"status": "ok", "message": f"Queued ping for {target}"}
     if act == "kick":
-        enqueue_dashboard_action({"type": "kick", "targets": [target]})
+        enqueue_dashboard_action({"type": "kick", "targets": [target], "reason": "manual", "announce_on_success": False})
         return {"status": "ok", "message": f"Queued kick for {target}"}
     raise HTTPException(status_code=400, detail="INVALID REVIEW ACTION")
 
@@ -2028,7 +2170,7 @@ def api_admin_action(payload: AdminActionPayload, x_admin_secret: str = Header(d
         t = payload.target.lstrip("@").strip()
         if not t:
             raise HTTPException(status_code=400, detail="TARGET USERNAME REQUIRED")
-        enqueue_dashboard_action({"type": "kick", "targets": [t]})
+        enqueue_dashboard_action({"type": "kick", "targets": [t], "reason": "manual", "announce_on_success": False})
         return {"status": "ok", "message": f"Queued kick for {t}"}
     if payload.type == "announce":
         if not payload.message.strip():
@@ -2060,10 +2202,15 @@ def api_admin_reset_limits(payload: ResetLimitsPayload, x_admin_secret: str = He
         unset.update({"quest_daily_used": 0, "quest_day_key": ""})
     if payload.kind in ("report", "all"):
         unset.update({"report_daily_used": 0, "report_day_key": ""})
+    if payload.kind in ("links", "all"):
+        unset.update({"link_warnings": 0})
     target_all = payload.scope == "all" or not payload.target.strip()
     key = payload.target.lstrip("@").strip().lower()
     if unset:
         (members_col.update_many({}, {"$set": unset}) if target_all else members_col.update_one({"_id": key}, {"$set": unset}))
+    if payload.kind in ("links", "all"):
+        with spam_lock:
+            (pending_auto_kicks.clear() if target_all else pending_auto_kicks.discard(key))
     for cache, lock, kinds in ((ai_usage_cache, ai_usage_lock, ("ai", "both", "all")), (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")), (report_usage_cache, report_usage_lock, ("report", "all"))):
         if payload.kind in kinds:
             with lock:
@@ -2088,11 +2235,13 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
     with reset_cycle_lock:
         _flush_pending_before_weekly_reset()
         snap = _capture_last_week_top10_snapshot(boundary, now_ts)
-        members_col.update_many({}, {"$set": {"weekly_msgs": 0}})
+        members_col.update_many({}, {"$set": {"weekly_msgs": 0, "link_warnings": 0}})
         config_col.update_one({"_id": "bot_config"}, {"$set": {"last_reset_ts": boundary, "last_week_top10": snap, "last_week_top10_announced_ts": boundary}}, upsert=True)
         invalidate_config_cache()
         if snap.get("entries"):
             _queue_weekly_top10_announcement(snap)
+    with spam_lock:
+        pending_auto_kicks.clear()
     return {"status": "ok", "message": "Weekly tallies zeroed"}
 
 
@@ -2230,7 +2379,7 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
             continue
         k = name.lower()
         scanned.add(k)
-        ops.append(UpdateOne({"_id": k}, {"$set": {"username": name, "in_gc": True}, "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": 0.0}}, upsert=True))
+        ops.append(UpdateOne({"_id": k}, {"$set": {"username": name, "in_gc": True}, "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": 0.0, "link_warnings": 0}}, upsert=True))
     inserted = members_col.bulk_write(ops, ordered=False).upserted_count if ops else 0
     removed = 0
     if payload.is_complete and len(scanned) >= 200:
@@ -2253,22 +2402,23 @@ def handle_event(event: ChatEvent, x_bot_secret: str = Header(default="")):
         return {"reply": None, "replies": [], "action": None, "status": "standby"}
     buffer_activity(event.sender)
     chat_history.append(f"{event.sender}: {event.text}")
+    link_warn, link_action = handle_link_moderation(event.sender, event.text, event.has_link_card)
     spam_warn = track_and_warn_message_spam(event.sender, event.text)
-    sched = {"type": "sync_members"} if should_trigger_daily_member_sync() else pop_dashboard_action()
+    sched = link_action or ({"type": "sync_members"} if should_trigger_daily_member_sync() else pop_dashboard_action())
     if not event.is_trigger:
-        parts = [p for p in (spam_warn,) if p]
+        parts = [p for p in (link_warn, spam_warn) if p]
         paginated = paginate_reply("\n".join(parts), use_prefix=False) if parts else []
-        return {"reply": paginated[0] if paginated else None, "replies": paginated, "action": sched, "status": "spam" if parts else "logged"}
+        return {"reply": paginated[0] if paginated else None, "replies": paginated, "action": sched, "status": "link_mod" if (link_warn or link_action) else ("spam" if spam_warn else "logged")}
     if is_on_cooldown(event.text):
         return {"reply": None, "replies": [], "action": sched, "status": "cooldown"}
     raw_reply, action = process_command(event.sender, event.text)
     final_action = action or sched
     cmd_body = event.text[len(PREFIX):].strip().split(" ", 1)[0].lower() if event.text.startswith(PREFIX) else ""
     is_ai = bool(raw_reply and ((not event.text.startswith(PREFIX) and any(f"@{a}" in event.text.lower() for a in BOT_ALIASES)) or cmd_body in ("ai", "xai", "roast", "rizz", *BOT_ALIASES)))
-    combined = "\n".join(p for p in (spam_warn, raw_reply) if p)
+    combined = "\n".join(p for p in (link_warn, spam_warn, raw_reply) if p)
     if not combined and not final_action:
         return {"reply": None, "replies": [], "action": None, "status": "ignored"}
-    paginated = paginate_reply(combined, use_prefix=is_ai and not spam_warn) if combined else []
+    paginated = paginate_reply(combined, use_prefix=is_ai and not spam_warn and not link_warn) if combined else []
     if combined:
         chat_history.append(f"{BOT_NAME}: {combined}")
     return {"reply": paginated[0] if paginated else None, "replies": paginated, "action": final_action, "status": "ok"}
