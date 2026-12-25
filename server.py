@@ -1123,7 +1123,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"📈{doc['username']}{exited}'s 𝐀𝐓𝐗 stats(weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})🔥\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
+        return f"{doc['username']}{exited}'s stats (weekly + lifetime)💎\nThis week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})🔥\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1163,7 +1163,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} {note_line}", None
     if cmd == "review":
         if not is_admin(sender):
-            return "This command is Staff only 🛡️ Look at yourself first 🤗", None
+            return "This command is Staff only 🛡️ \nLook at yourself first 🤗", None
         c = get_report_counts()
         return f"🗂️ Total Filed Reports: {c['total']}\n\nSolved: {c['solved']} 🛡️ Pending: {c['pending']} 🛡️ Taking Action: {c['taking_action']} 🛡️ Useless: {c['useless']}", None
     if cmd in BOT_ALIASES:
