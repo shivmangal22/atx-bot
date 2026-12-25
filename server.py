@@ -420,13 +420,12 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SPAM ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
 def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple[str | None, dict | None]:
     if not sender or sender == "Member":
         return None, None
-    # Admins are silently allowed to send links without any warning or message.
     if is_admin(sender):
         return None, None
     if not detect_link_in_event(text, has_link_card):
@@ -451,7 +450,6 @@ def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple
             if key in pending_auto_kicks:
                 return None, None
             pending_auto_kicks.add(key)
-        # Do NOT announce before kicking; client reports /kick_result after kick finishes.
         return None, {
             "type": "kick",
             "targets": [sender],
@@ -459,7 +457,7 @@ def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple
             "announce_on_success": True,
         }
     return (
-        f"Warning #{new_warns} to @{sender} ⚠️\n\nLinks & Game/Group invites are not allowed!",
+        f"@{sender} ⚠️ 𝘄𝗮𝗿𝗻𝗶𝗻𝗴 #{new_warns}\n\n𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
         None,
     )
 
@@ -1188,7 +1186,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"{doc['username']}{exited}'s stats (weekly + lifetime)💎\nThis week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})🔥\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
+        return f"📈 Here is {doc['username']}{exited}'s 𝐀𝐓𝐗 stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} 💫\nOverall: {doc.get('total_msgs', 0)} msgs 🔥\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1249,7 +1247,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         a, b = names[0], names[1]
         score = sum(ord(c) * (i + 1) for i, c in enumerate("".join(sorted([a.lower(), b.lower()])))) % 101
         vibe = SHIP_VIBES[0] if score == 0 else SHIP_VIBES[(score - 1) // 5 + 1]
-        return f"{a} 💞 {b} = {score}% 😍💌💝\n\nThe Vibe: {vibe}", None
+        return f"{a} 💞 {b} = {score}% 😍💌💘💝\n\nThe Vibe: {vibe}", None
     if cmd == "rizz":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1266,94 +1264,93 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
 
 
 # ==============================================================================
-# UPGRADED CODER THEME (CLEAN AUTH GATE + CHARTS ABOVE ROSTER)
+# HUD CHIP & CODER VIBE THEME (CHAMFERED PANELS, DOTTED GRID, MOBILE-FIRST)
 # ==============================================================================
 
 CODER_BASE_CSS = r"""
   :root {
-    --bg: #070a12; --rail: #0b101d; --card: #0f1626; --card-2: #151f34;
-    --line: rgba(56, 189, 248, 0.16); --ink: #eef6ff; --dim: #7c91ab;
-    --neon: #22d3ee; --neon-s: rgba(34, 211, 238, 0.14);
-    --lime: #34d399; --lime-s: rgba(52, 211, 153, 0.14);
-    --violet: #a78bfa; --violet-s: rgba(167, 139, 250, 0.16);
-    --gold: #fbbf24; --gold-s: rgba(251, 191, 36, 0.14);
-    --rose: #fb7185; --rose-s: rgba(251, 113, 133, 0.15);
+    --bg: #04060a; --rail: #070b12; --card: #0a1019; --card-2: #0f1724;
+    --line: rgba(57, 255, 136, 0.28); --amber-line: rgba(251, 191, 36, 0.42);
+    --ink: #e9fff2; --dim: #799488;
+    --hud-green: #39ff88; --hud-amber: #fbbf24; --hud-cyan: #22d3ee; --hud-rose: #fb7185;
+    --chip-cut: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+    --btn-cut: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
   }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; }
   html, body {
     background-color: var(--bg);
     background-image:
-      radial-gradient(circle at 12% 0%, rgba(34, 211, 238, 0.11), transparent 38%),
-      radial-gradient(circle at 92% 8%, rgba(167, 139, 250, 0.12), transparent 40%),
-      linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
-    background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+      radial-gradient(rgba(57, 255, 136, 0.14) 1px, transparent 1px),
+      radial-gradient(circle at 86% 6%, rgba(251, 191, 36, 0.11), transparent 36%),
+      radial-gradient(circle at 10% 0%, rgba(34, 211, 238, 0.08), transparent 38%);
+    background-size: 18px 18px, 100% 100%, 100% 100%;
     color: var(--ink); font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     min-height: 100dvh; overflow-x: clip;
   }
   .layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100dvh; }
   .layout.locked { grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px; }
-  .sidebar { background: var(--rail); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; }
-  .brand { padding: 4px 10px 14px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
-  .brand-top { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; color: var(--neon); letter-spacing: 0.04em; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 12px var(--gold); flex-shrink: 0; }
-  .dot.live { background: var(--lime); box-shadow: 0 0 12px var(--lime); }
-  .brand-sub { font-size: 0.7rem; color: var(--dim); margin-top: 3px; }
-  .nav-btn { width: 100%; text-align: left; background: transparent; color: var(--dim); border: 1px solid transparent; padding: 10px 12px; border-radius: 8px; font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; min-height: 40px; }
-  .nav-btn:hover { color: var(--neon); background: var(--card); border-color: var(--line); }
-  .nav-btn.active { color: #051218; background: linear-gradient(90deg, var(--neon), var(--lime)); border-color: transparent; font-weight: 800; }
+  .sidebar { background: var(--rail); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 7px; }
+  .brand { padding: 4px 10px 14px; border-bottom: 1px dashed var(--amber-line); margin-bottom: 6px; }
+  .brand-top { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; color: var(--hud-green); letter-spacing: 0.06em; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; background: var(--hud-amber); box-shadow: 0 0 10px var(--hud-amber); flex-shrink: 0; }
+  .dot.live { background: var(--hud-green); box-shadow: 0 0 12px var(--hud-green); }
+  .brand-sub { font-size: 0.68rem; color: var(--hud-amber); margin-top: 3px; letter-spacing: 0.05em; }
+  .nav-btn { width: 100%; text-align: left; background: var(--card); color: var(--dim); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 10px 12px; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; min-height: 40px; }
+  .nav-btn:hover { color: var(--hud-green); border-color: var(--hud-green); }
+  .nav-btn.active { color: #051109; background: var(--hud-green); border-color: var(--hud-green); font-weight: 800; }
   .main { padding: 14px 14px 64px; max-width: 1240px; width: 100%; min-width: 0; margin: 0 auto; }
   @media (min-width: 700px) { .main { padding: 18px 20px 64px; } }
-  input, select { width: 100%; min-width: 0; background: #060913; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
+  input, select { width: 100%; min-width: 0; background: #05080e; color: var(--ink); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
   @media (min-width: 700px) { input, select { font-size: 0.82rem; min-height: 38px; padding: 8px 12px; } }
-  input:focus, select:focus { border-color: var(--neon); box-shadow: 0 0 0 2px rgba(34,211,238,0.16); }
-  .field-lbl { display: block; font-size: 0.66rem; color: var(--neon); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
+  input:focus, select:focus { border-color: var(--hud-amber); box-shadow: 0 0 0 1px var(--hud-amber); }
+  .field-lbl { display: block; font-size: 0.64rem; color: var(--hud-amber); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 4px; }
   .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
-  .kpi { background: var(--card); border: 1px solid var(--line); border-top: 2px solid var(--neon); border-radius: 10px; padding: 13px 14px; min-width: 0; position: relative; }
-  .kpi::before { content: "💎"; position: absolute; right: 12px; top: 10px; font-size: 0.72rem; color: rgba(34,211,238,0.3); }
-  .kpi .k { font-size: 0.68rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.07em; }
+  .kpi { background: var(--card); border: 1px solid var(--amber-line); border-left: 3px solid var(--hud-green); clip-path: var(--chip-cut); padding: 13px 14px; min-width: 0; position: relative; }
+  .kpi::before { content: "[HUD]"; position: absolute; right: 12px; top: 10px; font-size: 0.62rem; color: var(--hud-amber); opacity: 0.7; }
+  .kpi .k { font-size: 0.66rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
   .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
   .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
   @media (min-width: 960px) { .grid-main { grid-template-columns: 1.65fr 1fr; gap: 16px; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; min-width: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); clip-path: var(--chip-cut); padding: 14px; margin-bottom: 14px; min-width: 0; position: relative; }
   @media (min-width: 700px) { .card { padding: 16px; } }
-  .card-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; min-width: 0; }
-  .card-h h2 { font-size: 0.92rem; font-weight: 700; color: var(--neon); }
-  .card-h p { font-size: 0.73rem; color: var(--dim); }
+  .card-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px dashed rgba(57, 255, 136, 0.22); min-width: 0; }
+  .card-h h2 { font-size: 0.9rem; font-weight: 800; color: var(--hud-green); letter-spacing: 0.04em; }
+  .card-h h2::before { content: "// "; color: var(--hud-amber); }
+  .card-h p { font-size: 0.72rem; color: var(--dim); }
   .lb-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
   @media (min-width: 640px) { .lb-tools { flex-direction: row; align-items: center; } .lb-tools .q-wrap { flex: 1 1 auto; min-width: 0; } .lb-tools .q-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; } }
-  .btn { background: linear-gradient(90deg, var(--neon), var(--lime)); color: #051218; border: 1px solid transparent; padding: 9px 13px; border-radius: 8px; font: inherit; font-size: 0.78rem; font-weight: 800; cursor: pointer; white-space: nowrap; min-height: 40px; }
-  @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.76rem; } }
+  .btn { background: var(--hud-green); color: #041008; border: 1px solid var(--hud-green); clip-path: var(--btn-cut); padding: 9px 13px; font: inherit; font-size: 0.76rem; font-weight: 800; cursor: pointer; white-space: nowrap; min-height: 40px; }
+  @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.74rem; } }
   .btn:hover { filter: brightness(1.08); }
-  .btn-sm { padding: 6px 10px; font-size: 0.72rem; min-height: 34px; }
+  .btn-sm { padding: 6px 10px; font-size: 0.71rem; min-height: 34px; }
   .btn-ghost { background: var(--card-2); color: var(--ink); border-color: var(--line); }
-  .btn-e { background: var(--lime-s); color: var(--lime); border-color: rgba(52,211,153,0.4); }
-  .btn-g { background: var(--gold-s); color: var(--gold); border-color: rgba(251,191,36,0.4); }
-  .btn-r { background: var(--rose-s); color: var(--rose); border-color: rgba(251,113,133,0.4); }
-  .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 0.68rem; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
-  .tag.v { background: var(--violet-s); color: #ddd6fe; border-color: rgba(167,139,250,0.35); }
-  .tag.e { background: var(--lime-s); color: var(--lime); border-color: rgba(52,211,153,0.35); }
-  .tag.g { background: var(--gold-s); color: var(--gold); border-color: rgba(251,191,36,0.35); }
-  .tag.r { background: var(--rose-s); color: var(--rose); border-color: rgba(251,113,133,0.35); }
+  .btn-e { background: rgba(57, 255, 136, 0.14); color: var(--hud-green); border-color: rgba(57, 255, 136, 0.45); }
+  .btn-g { background: rgba(251, 191, 36, 0.16); color: var(--hud-amber); border-color: rgba(251, 191, 36, 0.45); }
+  .btn-r { background: rgba(251, 113, 133, 0.16); color: var(--hud-rose); border-color: rgba(251, 113, 133, 0.45); }
+  .tag { display: inline-block; padding: 2px 8px; clip-path: var(--btn-cut); font-size: 0.67rem; font-weight: 800; white-space: nowrap; border: 1px solid transparent; }
+  .tag.v { background: rgba(34, 211, 238, 0.15); color: var(--hud-cyan); border-color: rgba(34, 211, 238, 0.35); }
+  .tag.e { background: rgba(57, 255, 136, 0.15); color: var(--hud-green); border-color: rgba(57, 255, 136, 0.35); }
+  .tag.g { background: rgba(251, 191, 36, 0.16); color: var(--hud-amber); border-color: rgba(251, 191, 36, 0.35); }
+  .tag.r { background: rgba(251, 113, 133, 0.16); color: var(--hud-rose); border-color: rgba(251, 113, 133, 0.35); }
   .tag.d { background: var(--card-2); color: var(--dim); border-color: var(--line); }
-  .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); border-radius: 8px; }
+  .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); clip-path: var(--btn-cut); }
   table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-  th, td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
-  th { background: var(--card-2); color: var(--dim); font-size: 0.66rem; text-transform: uppercase; position: sticky; top: 0; z-index: 2; }
+  th, td { padding: 9px 11px; border-bottom: 1px solid rgba(57, 255, 136, 0.12); text-align: left; white-space: nowrap; }
+  th { background: var(--card-2); color: var(--hud-amber); font-size: 0.65rem; text-transform: uppercase; position: sticky; top: 0; z-index: 2; }
   th.sticky-col, td.sticky-col { position: sticky; left: 0; z-index: 3; background: var(--card); border-right: 1px solid var(--line); }
   th.sticky-col { background: var(--card-2); z-index: 4; }
   .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .legend { display: flex; flex-direction: column; gap: 8px; font-size: 0.8rem; }
   .legend span { display: flex; align-items: center; gap: 8px; }
-  .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+  .sw { width: 10px; height: 10px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); display: inline-block; flex-shrink: 0; }
   .cmd-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   @media (min-width: 600px) { .cmd-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); } }
-  .cmd-card { background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
-  .cmd-card code { color: var(--neon); font-weight: 700; word-break: break-word; }
-  .cmd-card.staff code { color: var(--gold); }
-  .cmd-card p { color: var(--dim); font-size: 0.76rem; margin-top: 4px; }
+  .cmd-card { background: var(--card-2); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 12px; min-width: 0; }
+  .cmd-card code { color: var(--hud-green); font-weight: 800; word-break: break-word; }
+  .cmd-card.staff code { color: var(--hud-amber); }
+  .cmd-card p { color: var(--dim); font-size: 0.75rem; margin-top: 4px; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
   .grow { flex: 1 1 170px; min-width: 0; }
   .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
@@ -1362,17 +1359,17 @@ CODER_BASE_CSS = r"""
   @media (min-width: 640px) { .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .list-stack { display: flex; flex-direction: column; gap: 7px; }
   .rev-scroll { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
-  .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font-size: 0.78rem; min-width: 0; }
-  .drawer { position: fixed; inset: 0; background: rgba(2,5,10,0.78); z-index: 90; display: flex; justify-content: flex-end; }
-  .drawer-in { width: 100%; max-width: 440px; height: 100%; background: var(--card); border-left: 1px solid var(--neon); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--neon); color: var(--neon); padding: 10px 14px; border-radius: 8px; font-size: 0.78rem; font-weight: 700; z-index: 120; }
+  .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 9px 11px; font-size: 0.78rem; min-width: 0; }
+  .drawer { position: fixed; inset: 0; background: rgba(2,5,10,0.82); z-index: 90; display: flex; justify-content: flex-end; }
+  .drawer-in { width: 100%; max-width: 440px; height: 100%; background: var(--card); border-left: 2px solid var(--hud-green); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--hud-amber); clip-path: var(--btn-cut); color: var(--hud-amber); padding: 10px 14px; font-size: 0.78rem; font-weight: 800; z-index: 120; }
   .hidden { display: none !important; }
   @media (max-width: 880px) {
     .layout:not(.locked) { grid-template-columns: minmax(0, 1fr); }
     .sidebar { position: sticky; top: 0; z-index: 30; flex-direction: row; align-items: center; overflow-x: auto; -webkit-overflow-scrolling: touch; border-right: none; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 6px; }
-    .brand { border-bottom: none; border-right: 1px solid var(--line); margin-bottom: 0; padding: 2px 12px 2px 2px; flex-shrink: 0; }
+    .brand { border-bottom: none; border-right: 1px dashed var(--amber-line); margin-bottom: 0; padding: 2px 12px 2px 2px; flex-shrink: 0; }
     .brand-sub { display: none; }
-    .nav-btn { width: auto; flex-shrink: 0; padding: 8px 12px; font-size: 0.78rem; }
+    .nav-btn { width: auto; flex-shrink: 0; padding: 8px 12px; font-size: 0.76rem; }
   }
 """
 
@@ -1389,17 +1386,17 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-top"><span class="dot live"></span><span>XAI</span></div>
-      <div class="brand-sub">ATX Family</div>
+      <div class="brand-sub">[PART01] ATX HUD</div>
     </div>
     <button class="nav-btn active" type="button" data-view="overview">Overview</button>
     <button class="nav-btn" type="button" data-view="commands">Commands</button>
   </aside>
   <main class="main">
     <div class="kpi-row">
-      <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
+      <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--hud-green)">0</div></div>
       <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
-      <div class="kpi"><div class="k">Inactive/0 Msgs</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
-      <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
+      <div class="kpi"><div class="k">Inactive/0 Msgs</div><div class="v" id="kDead24" style="color:var(--hud-amber)">0</div></div>
+      <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--hud-rose)">0</div></div>
     </div>
 
     <section id="view-overview">
@@ -1413,9 +1410,9 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
           <div class="donut-wrap">
             <svg id="donutChart" width="132" height="132" viewBox="0 0 140 140" style="flex-shrink:0"></svg>
             <div class="legend">
-              <span><i class="sw" style="background:var(--lime)"></i><b id="legAct">0</b>: Active</span>
-              <span><i class="sw" style="background:var(--gold)"></i><b id="legDead">0</b>: Inactive</span>
-              <span><i class="sw" style="background:var(--rose)"></i><b id="legOut">0</b>: Removed/Left</span>
+              <span><i class="sw" style="background:var(--hud-green)"></i><b id="legAct">0</b>: Active</span>
+              <span><i class="sw" style="background:var(--hud-amber)"></i><b id="legDead">0</b>: Inactive</span>
+              <span><i class="sw" style="background:var(--hud-rose)"></i><b id="legOut">0</b>: Removed/Left</span>
             </div>
           </div>
         </div>
@@ -1498,12 +1495,12 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
     const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]);
     const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
     const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z';
-    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.34"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(56,189,248,0.22)"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#22d3ee" stroke-width="2.5"/>' + pts.map((p, i) => {
+    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#39ff88" stop-opacity="0.32"/><stop offset="100%" stop-color="#39ff88" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(251,191,36,0.32)" stroke-dasharray="3 3"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#39ff88" stroke-width="2.5"/>' + pts.map((p, i) => {
       const anchor = i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'middle');
       const valY = (p[1] - 11).toFixed(1);
-      return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#34d399"/>'
-        + '<text x="' + p[0].toFixed(1) + '" y="' + valY + '" fill="#eef6ff" font-size="11" font-weight="700" text-anchor="' + anchor + '">' + esc(p[2]) + '</text>'
-        + '<text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#7c91ab" font-size="11" text-anchor="' + anchor + '">' + esc(p[3]) + '</text>';
+      return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#fbbf24"/>'
+        + '<text x="' + p[0].toFixed(1) + '" y="' + valY + '" fill="#e9fff2" font-size="11" font-weight="700" text-anchor="' + anchor + '">' + esc(p[2]) + '</text>'
+        + '<text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#799488" font-size="11" text-anchor="' + anchor + '">' + esc(p[3]) + '</text>';
     }).join('');
   }
   function drawDonut(act24, dead24, outCnt) {
@@ -1511,9 +1508,9 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
     const total = Math.max(1, act24 + dead24 + outCnt);
     document.getElementById('pulseTag').textContent = Math.round((act24 / Math.max(1, act24 + dead24)) * 100) + '% Active';
     document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt;
-    const r = 50, c = 2 * Math.PI * r, segs = [[act24, '#34d399'], [dead24, '#fbbf24'], [outCnt, '#fb7185']];
+    const r = 50, c = 2 * Math.PI * r, segs = [[act24, '#39ff88'], [dead24, '#fbbf24'], [outCnt, '#fb7185']];
     let offset = 0;
-    svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(124,145,171,0.16)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#eef6ff" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>';
+    svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(121,148,136,0.18)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#e9fff2" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>';
   }
   function paintRoster() {
     const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
@@ -1532,7 +1529,7 @@ MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
   function paintArchive() {
     const snap = S.data.last_week_top10, entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : [];
     document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : "Last week's Top 10 yappers";
-    document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--gold)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div>';
+    document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--hud-amber)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div>';
   }
   async function syncAll() {
     try {
@@ -1575,7 +1572,7 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
   <aside class="sidebar auth-only hidden" id="sidebar">
     <div class="brand">
       <div class="brand-top"><span class="dot" id="led"></span><span>XAI</span></div>
-      <div class="brand-sub">Restricted Control</div>
+      <div class="brand-sub">[ROOT] HUD</div>
     </div>
     <button class="nav-btn active" type="button" data-view="ops">Operations</button>
     <button class="nav-btn" type="button" data-view="roster">Lists</button>
@@ -1589,10 +1586,10 @@ ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
 
     <div id="adminApp" class="hidden">
       <div class="kpi-row">
-        <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--lime)">0</div></div>
+        <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--hud-green)">0</div></div>
         <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
-        <div class="kpi"><div class="k">Inactive</div><div class="v" id="kDead24" style="color:var(--gold)">0</div></div>
-        <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--rose)">0</div></div>
+        <div class="kpi"><div class="k">Inactive</div><div class="v" id="kDead24" style="color:var(--hud-amber)">0</div></div>
+        <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--hud-rose)">0</div></div>
       </div>
 
       <section id="view-ops">
@@ -1895,7 +1892,7 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
                 updates["link_warnings"] = 0
             members_col.update_one({"_id": key}, {"$set": updates})
         if payload.announce_on_success and payload.reason == "link_spam":
-            msg = f"🚫 {username} has been kicked from the GC for repeatedly sending links (5/5 warnings). Link warning count reset to 0."
+            msg = f"🚫 {username} has been kicked from the GC for repeatedly sending links."
             enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
         return {"status": "kicked", "username": username}
     return {"status": "not_kicked", "username": username}
