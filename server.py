@@ -1151,7 +1151,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return err, None
         saved = save_daily_quest(parsed, set_by=sender)
         return f"📌 Quest saved: {saved['game'].title()} ({saved['num_games']}x • {saved['min_players']}P • {'GC OK' if saved['in_gc'] else 'Outside GC'})", None
-    if cmd in ("hiq", "helpquest"):
+    if cmd in ("hiq", "helpquest", "dq"):
         if arg:
             return syntax_reply(f"!{cmd}", "Create today's daily quest games and resigns(play only if not forfeit within 20sec)."), None
         q = cfg.get("daily_quest")
@@ -1244,7 +1244,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd in ("help", "h"):
-        return "Commands: !ai, !stats, !theme, !hiq (!helpquest), !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !lbs (!leaderboard), !help (!h)\n\n💎 Staff: !review, !setqt, !sync, !kick", None
+        return "Commands: !ai, !stats, !theme, !dq (!hiq/!helpquest), !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !lbs (!leaderboard), !help (!h)\n\n💎 Staff: !review, !setqt, !sync, !kick", None
     if cmd in ("ai", "xai"):
         return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else syntax_reply(f"!{cmd} <question>", "Asks ATXBot a direct AI question (AI credit limit resets 1:30PM IST)."), None
     if cmd == "roast":
@@ -1264,15 +1264,28 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
             return syntax_reply("!rizz [@username]", "Drops a single smooth flirt or pick-up line for that one user."), None
+        vibe_angles = [
+            "warm late-night confession",
+            "soft slow-burn compliment",
+            "playful eye-contact tease",
+            "velvet romantic line",
+            "sweet golden-hour flirt",
+            "effortless charm with a smile",
+        ]
+        recent_bot_lines = " | ".join(
+            line.split(": ", 1)[1] for line in chat_history if line.startswith(f"{BOT_NAME}: ")
+        )[-220:]
+        angle = random.choice(vibe_angles)
+        avoid_clause = f" Do NOT reuse or paraphrase these recent lines: {recent_bot_lines}." if recent_bot_lines else ""
         return (
             ask_gemini(
                 sender,
-                f"Requested by {sender}. Deliver ONE smooth, playful flirt or pick-up line aimed at @{target} with proper emojis. "
-                f"Address @{target} directly, no rating scale, no grading, no markdown.",
+                f"Requested by {sender}. Write ONE genuine, romantic, smooth flirt or pick-up line aimed at @{target} "
+                f"with a {angle} tone and proper emojis. Keep it human and romantic—NO programming, Wi-Fi, ping, server, "
+                f"code, or tech metaphors. Address @{target} directly, no rating scale, no grading, no markdown.{avoid_clause}",
             ),
             None,
         )
-    return None, None
 
 
 class ChatEvent(BaseModel):
