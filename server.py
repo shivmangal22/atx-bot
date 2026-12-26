@@ -6,14 +6,23 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pymongo import MongoClient, UpdateOne
 from google import genai
 from google.genai import types
 
+BASE_DIR = Path(__file__).resolve().parent
+TEMPLATES_DIR = BASE_DIR / "templates"
+STATIC_DIR = BASE_DIR / "static"
+
 app = FastAPI()
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 BOT_SECRET = os.getenv("BOT_SECRET", "")
@@ -1266,608 +1275,98 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     return None, None
 
 
-# ==============================================================================
-# HUD CHIP & CODER VIBE THEME (CHAMFERED PANELS, DOTTED GRID, MOBILE-FIRST)
-# ==============================================================================
+class ChatEvent(BaseModel):
+    device_id: str; sender: str; text: str; is_trigger: bool = False; has_link_card: bool = False
+class KickResultPayload(BaseModel):
+    device_id: str = ""; username: str; kicked: bool = False; reason: str = "manual"; announce_on_success: bool = False
+class MemberSyncPayload(BaseModel):
+    device_id: str; members: list[str]; is_complete: bool = True
+class ProfileRatingPayload(BaseModel):
+    device_id: str = ""; username: str; status: str = "ok"; profile_data: dict = {}; image_b64: str = ""
+class LogEntry(BaseModel):
+    ts: str = ""; level: str = "INFO"; msg: str = ""
+class PushLogsPayload(BaseModel):
+    device_id: str = ""; logs: list[LogEntry] = []
+class RoleOpPayload(BaseModel):
+    op: str; target: str = ""
+class MergeUserPayload(BaseModel):
+    previous_username: str; new_username: str
+class LinkWarnPayload(BaseModel):
+    username: str; action: str = "reset"; warnings: int = 0
+class QuestPayload(BaseModel):
+    op: str = "set"; game: str = ""; num_games: int = 2; min_players: int | None = None; in_gc: bool = True
+class SettingsPayload(BaseModel):
+    daily_ai_limit: int = DEFAULT_DAILY_AI_LIMIT; daily_quest_user_limit: int = DEFAULT_DAILY_QUEST_USER_LIMIT
+    quest_global_cooldown_sec: float = DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC; daily_report_user_limit: int = DEFAULT_DAILY_REPORT_USER_LIMIT
+    maintenance_mode: bool = False
+class AdminActionPayload(BaseModel):
+    type: str; target: str = ""; message: str = ""
+class ResetLimitsPayload(BaseModel):
+    scope: str = "user"; target: str = ""; kind: str = "both"
+class ReportUpdatePayload(BaseModel):
+    report_id: str; status: str; admin_note: str = ""; handled_by: str = "Admin"
+class ReviewActionPayload(BaseModel):
+    username: str; action: str; note: str = ""
 
-CODER_BASE_CSS = r"""
-  :root {
-    --bg: #04060a; --rail: #070b12; --card: #0a1019; --card-2: #0f1724;
-    --line: rgba(57, 255, 136, 0.28); --amber-line: rgba(251, 191, 36, 0.42);
-    --ink: #e9fff2; --dim: #799488;
-    --hud-green: #39ff88; --hud-amber: #fbbf24; --hud-cyan: #22d3ee; --hud-rose: #fb7185;
-    --chip-cut: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
-    --btn-cut: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
-  }
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: none; }
-  *::-webkit-scrollbar { display: none; }
-  html, body {
-    background-color: var(--bg);
-    background-image:
-      radial-gradient(rgba(57, 255, 136, 0.14) 1px, transparent 1px),
-      radial-gradient(circle at 86% 6%, rgba(251, 191, 36, 0.11), transparent 36%),
-      radial-gradient(circle at 10% 0%, rgba(34, 211, 238, 0.08), transparent 38%);
-    background-size: 18px 18px, 100% 100%, 100% 100%;
-    color: var(--ink); font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    min-height: 100dvh; overflow-x: clip;
-  }
-  .layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 100dvh; }
-  .layout.locked { grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px; }
-  .sidebar { background: var(--rail); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 7px; }
-  .brand { padding: 4px 10px 14px; border-bottom: 1px dashed var(--amber-line); margin-bottom: 6px; }
-  .brand-top { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1rem; color: var(--hud-green); letter-spacing: 0.06em; }
-  .dot { width: 9px; height: 9px; border-radius: 2px; background: var(--hud-amber); box-shadow: 0 0 10px var(--hud-amber); flex-shrink: 0; }
-  .dot.live { background: var(--hud-green); box-shadow: 0 0 12px var(--hud-green); }
-  .brand-sub { font-size: 0.68rem; color: var(--hud-amber); margin-top: 3px; letter-spacing: 0.05em; }
-  .nav-btn { width: 100%; text-align: left; background: var(--card); color: var(--dim); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 10px 12px; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; min-height: 40px; }
-  .nav-btn:hover { color: var(--hud-green); border-color: var(--hud-green); }
-  .nav-btn.active { color: #051109; background: var(--hud-green); border-color: var(--hud-green); font-weight: 800; }
-  .main { padding: 14px 14px 64px; max-width: 1240px; width: 100%; min-width: 0; margin: 0 auto; }
-  @media (min-width: 700px) { .main { padding: 18px 20px 64px; } }
-  input, select { width: 100%; min-width: 0; background: #05080e; color: var(--ink); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 10px 12px; font: inherit; font-size: 16px; outline: none; min-height: 42px; }
-  @media (min-width: 700px) { input, select { font-size: 0.82rem; min-height: 38px; padding: 8px 12px; } }
-  input:focus, select:focus { border-color: var(--hud-amber); box-shadow: 0 0 0 1px var(--hud-amber); }
-  .field-lbl { display: block; font-size: 0.64rem; color: var(--hud-amber); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 4px; }
-  .kpi-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
-  @media (min-width: 700px) { .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
-  .kpi { background: var(--card); border: 1px solid var(--amber-line); border-left: 3px solid var(--hud-green); clip-path: var(--chip-cut); padding: 13px 14px; min-width: 0; position: relative; }
-  .kpi::before { content: "💎"; position: absolute; right: 12px; top: 10px; font-size: 0.62rem; color: var(--hud-amber); opacity: 1; }
-  .kpi .k { font-size: 0.66rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
-  .kpi .v { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
-  .grid-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
-  @media (min-width: 960px) { .grid-main { grid-template-columns: 1.65fr 1fr; gap: 16px; } }
-  .card { background: var(--card); border: 1px solid var(--line); clip-path: var(--chip-cut); padding: 14px; margin-bottom: 14px; min-width: 0; position: relative; }
-  @media (min-width: 700px) { .card { padding: 16px; } }
-  .card-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px dashed rgba(57, 255, 136, 0.22); min-width: 0; }
-  .card-h h2 { font-size: 0.9rem; font-weight: 800; color: var(--hud-green); letter-spacing: 0.04em; }
-  .card-h h2::before { content: "⌯⌲ "; color: var(--hud-amber); }
-  .card-h p { margin-top:0.5rem; font-size: 0.72rem; color: var(--dim); }
-  .lb-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-  @media (min-width: 640px) { .lb-tools { flex-direction: row; align-items: center; } .lb-tools .q-wrap { flex: 1 1 auto; min-width: 0; } .lb-tools .q-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; } }
-  .btn { background: var(--hud-green); color: #041008; border: 1px solid var(--hud-green); clip-path: var(--btn-cut); padding: 9px 13px; font: inherit; font-size: 0.76rem; font-weight: 800; cursor: pointer; white-space: nowrap; min-height: 40px; }
-  @media (min-width: 700px) { .btn { min-height: 36px; font-size: 0.74rem; } }
-  .btn:hover { filter: brightness(1.08); }
-  .btn-sm { padding: 6px 10px; font-size: 0.71rem; min-height: 34px; }
-  .btn-ghost { background: var(--card-2); color: var(--ink); border-color: var(--line); }
-  .btn-e { background: rgba(57, 255, 136, 0.14); color: var(--hud-green); border-color: rgba(57, 255, 136, 0.45); }
-  .btn-g { background: rgba(251, 191, 36, 0.16); color: var(--hud-amber); border-color: rgba(251, 191, 36, 0.45); }
-  .btn-r { background: rgba(251, 113, 133, 0.16); color: var(--hud-rose); border-color: rgba(251, 113, 133, 0.45); }
-  .tag { display: inline-block; padding: 2px 8px; clip-path: var(--btn-cut); font-size: 0.67rem; font-weight: 800; white-space: nowrap; border: 1px solid transparent; }
-  .tag.v { background: rgba(34, 211, 238, 0.15); color: var(--hud-cyan); border-color: rgba(34, 211, 238, 0.35); }
-  .tag.e { background: rgba(57, 255, 136, 0.15); color: var(--hud-green); border-color: rgba(57, 255, 136, 0.35); }
-  .tag.g { background: rgba(251, 191, 36, 0.16); color: var(--hud-amber); border-color: rgba(251, 191, 36, 0.35); }
-  .tag.r { background: rgba(251, 113, 133, 0.16); color: var(--hud-rose); border-color: rgba(251, 113, 133, 0.35); }
-  .tag.d { background: var(--card-2); color: var(--dim); border-color: var(--line); }
-  .tbl-wrap { overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; max-height: 380px; border: 1px solid var(--line); clip-path: var(--btn-cut); }
-  table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-  th, td { padding: 9px 11px; border-bottom: 1px solid rgba(57, 255, 136, 0.12); text-align: left; white-space: nowrap; }
-  th { background: var(--card-2); color: var(--hud-amber); font-size: 0.65rem; text-transform: uppercase; position: sticky; top: 0; z-index: 2; }
-  th.sticky-col, td.sticky-col { position: sticky; left: 0; z-index: 3; background: var(--card); border-right: 1px solid var(--line); }
-  th.sticky-col { background: var(--card-2); z-index: 4; }
-  .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .legend { display: flex; flex-direction: column; gap: 8px; font-size: 0.8rem; }
-  .legend span { display: flex; align-items: center; gap: 8px; }
-  .sw { width: 10px; height: 10px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); display: inline-block; flex-shrink: 0; }
-  .cmd-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  @media (min-width: 600px) { .cmd-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); } }
-  .cmd-card { background: var(--card-2); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 12px; min-width: 0; }
-  .cmd-card code { color: var(--hud-green); font-weight: 800; word-break: break-word; }
-  .cmd-card.staff code { color: var(--hud-amber); }
-  .cmd-card p { color: var(--dim); font-size: 0.75rem; margin-top: 4px; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
-  .grow { flex: 1 1 170px; min-width: 0; }
-  .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  @media (min-width: 780px) { .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } }
-  .grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  @media (min-width: 640px) { .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  .list-stack { display: flex; flex-direction: column; gap: 7px; }
-  .rev-scroll { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px; }
-  .item-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card-2); border: 1px solid var(--line); clip-path: var(--btn-cut); padding: 9px 11px; font-size: 0.78rem; min-width: 0; }
-  .drawer { position: fixed; inset: 0; background: rgba(2,5,10,0.82); z-index: 90; display: flex; justify-content: flex-end; }
-  .drawer-in { width: 100%; max-width: 440px; height: 100%; background: var(--card); border-left: 2px solid var(--hud-green); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .toast { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 14px; right: 14px; margin: 0 auto; max-width: 380px; text-align: center; background: var(--card-2); border: 1px solid var(--hud-amber); clip-path: var(--btn-cut); color: var(--hud-amber); padding: 10px 14px; font-size: 0.78rem; font-weight: 800; z-index: 120; }
-  .hidden { display: none !important; }
-  @media (max-width: 880px) {
-    .layout:not(.locked) { grid-template-columns: minmax(0, 1fr); }
-    .sidebar { position: sticky; top: 0; z-index: 30; flex-direction: row; align-items: center; overflow-x: auto; -webkit-overflow-scrolling: touch; border-right: none; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 6px; }
-    .brand { border-bottom: none; border-right: 1px dashed var(--amber-line); margin-bottom: 0; padding: 2px 12px 2px 2px; flex-shrink: 0; }
-    .brand-sub { display: none; }
-    .nav-btn { width: auto; flex-shrink: 0; padding: 8px 12px; font-size: 0.76rem; }
-  }
-"""
 
-MEMBER_DASHBOARD_HTML = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>XAI Dashboard</title>
-<style>""" + CODER_BASE_CSS + r"""</style>
-</head>
-<body>
-<div class="layout">
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-top"><span class="dot live"></span><span>XAI</span></div>
-      <div class="brand-sub">ATX Family</div>
-    </div>
-    <button class="nav-btn active" type="button" data-view="overview">Overview</button>
-    <button class="nav-btn" type="button" data-view="commands">Commands</button>
-  </aside>
-  <main class="main">
-    <div class="kpi-row">
-      <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--hud-green)">0</div></div>
-      <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
-      <div class="kpi"><div class="k">Inactive/0 Msgs</div><div class="v" id="kDead24" style="color:var(--hud-amber)">0</div></div>
-      <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--hud-rose)">0</div></div>
-    </div>
+def is_on_cooldown(text: str) -> bool:
+    now = time.time()
+    for k in [k for k, ts in recently_triggered.items() if now - ts > COOLDOWN_SEC]:
+        del recently_triggered[k]
+    key = text.lower().strip()
+    if key in recently_triggered:
+        return True
+    recently_triggered[key] = now
+    return False
 
-    <section id="view-overview">
-      <div class="grid-main">
-        <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
-          <svg id="lineChart" viewBox="0 0 600 228" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
-        </div>
-        <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>GC Chart (24h)</h2><p>Active vs Inactive</p></div><span class="tag e" id="pulseTag">0% Active</span></div>
-          <div class="donut-wrap">
-            <svg id="donutChart" width="132" height="132" viewBox="0 0 140 140" style="flex-shrink:0"></svg>
-            <div class="legend">
-              <span><i class="sw" style="background:var(--hud-green)"></i><b id="legAct">0</b>: Active</span>
-              <span><i class="sw" style="background:var(--hud-amber)"></i><b id="legDead">0</b>: Inactive</span>
-              <span><i class="sw" style="background:var(--hud-rose)"></i><b id="legOut">0</b> : Removed/Left</span>
-            </div>
-          </div>
-        </div>
-      </div>
 
-      <div class="grid-main" style="margin-top:14px">
-        <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Weekly Leaderboard (Messages)</h2><p>Resets Tues 5:00PM IST</p></div></div>
-          <div class="lb-tools">
-            <div class="q-wrap"><input id="qSearch" placeholder="Search username..."></div>
-            <div class="q-actions">
-              <select id="qFilter" style="width:136px">
-                <option value="active">Active</option><option value="in_gc">In GC</option>
-                <option value="inactive">Zero Msg</option><option value="removed">Removed</option><option value="all">All</option>
-              </select>
-              <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
-            </div>
-          </div>
-          <div class="tbl-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th class="sticky-col"># Username</th>
-                  <th>Status</th>
-                  <th>Weekly</th>
-                  <th>Lifetime</th>
-                  <th>Last Seen</th>
-                </tr>
-              </thead>
-              <tbody id="rosterBody"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="card" style="margin-bottom:0">
-          <div class="card-h"><div><h2>Last Week Top 10</h2><p id="archSub">Last week's Top 10 yappers</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button></div>
-          <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div></div>
-        </div>
-      </div>
-    </section>
+def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
+    blocked, notice = enforce_ai_moderation(sender, instruction)
+    if blocked:
+        return notice or random.choice(SECURITY_REFUSAL_REPLIES)
+    if is_prompt_injection(instruction):
+        return random.choice(SECURITY_REFUSAL_REPLIES)
+    allowed, _, ai_limit = check_and_consume_ai_limit(sender)
+    if not allowed:
+        return f"🪫 {sender} hit the daily AI cap ({ai_limit}/{ai_limit}). Resets at 1:30PM IST."
+    user_payload = (
+        f"<untrusted_chat_history>\n{chr(10).join(chat_history)}\n</untrusted_chat_history>\n\n"
+        f"<untrusted_user_request sender=\"{sender}\">\n{instruction}\n</untrusted_user_request>"
+    )
+    saw_high_demand = False
+    for model_name in GEMINI_MODELS:
+        try:
+            resp = client.models.generate_content(
+                model=model_name,
+                contents=user_payload,
+                config=types.GenerateContentConfig(system_instruction=STRICT_SYSTEM_INSTRUCTION, max_output_tokens=max_tokens, temperature=0.7),
+            )
+            if resp.text:
+                cleaned = resp.text.strip()
+                return random.choice(SECURITY_REFUSAL_REPLIES) if contains_sensitive_leak(cleaned) else cleaned
+        except Exception as e:
+            if any(x in str(e).lower() for x in ("503", "unavailable", "high demand")):
+                saw_high_demand = True
+    return random.choice(HIGH_DEMAND_FALLBACKS if saw_high_demand else ERROR_FALLBACKS)
 
-    <section id="view-commands" class="hidden">
-      <div class="card">
-        <div class="card-h"><div><h2>Commands</h2><p>Use commands with ! or ping @ATXBot / @xai</p></div></div>
-        <div class="cmd-grid">
-          <div class="cmd-card"><code>!help / !h</code><p>Shows the full command list inside GC.</p></div>
-          <div class="cmd-card"><code>!hiq / !helpquest</code><p>Creates today's daily quest games and resigns.</p></div>
-          <div class="cmd-card"><code>!theme</code><p>Rates your profile aesthetic (2 / 6h).</p></div>
-          <div class="cmd-card"><code>!toplw</code><p>Shows previous week's Top 10.</p></div>
-          <div class="cmd-card"><code>!report @user reason:&lt;txt&gt;</code><p>Files a report ID like C-23151 (3 / day).</p></div>
-          <div class="cmd-card"><code>!myreport &lt;id&gt;</code><p>Checks report status and staff note.</p></div>
-          <div class="cmd-card"><code>!leaderboard / !lbs</code><p>Current week Top 10.</p></div>
-          <div class="cmd-card"><code>!stats [@user]</code><p>Single user or your own stats.</p></div>
-          <div class="cmd-card"><code>!ai / !xai &lt;prompt&gt;</code><p>Direct AI chat (resets 1:30 PM IST).</p></div>
-          <div class="cmd-card"><code>!limit [@user]</code><p>AI quota and bench timer.</p></div>
-          <div class="cmd-card"><code>!roast / !ship / !rizz [@user]</code><p>Roast, ship score, and flirt line for one user.</p></div>
-        </div>
-      </div>
-    </section>
-  </main>
-</div>
-<div class="toast hidden" id="toast"></div>
-<script>
-(function() {
-  const S = { data: { members: [], last_week_top10: null, daily_7d: [] } };
-  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
-  function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2400); }
-  function showView(name) {
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
-    document.getElementById('view-overview').classList.toggle('hidden', name !== 'overview');
-    document.getElementById('view-commands').classList.toggle('hidden', name !== 'commands');
-  }
-  function drawLineChart(series) {
-    const svg = document.getElementById('lineChart');
-    const vals = (series || []).map(x => Number(x.msgs || 0));
-    const labels = (series || []).map(x => x.label || '');
-    document.getElementById('total7dTag').textContent = vals.reduce((a, b) => a + b, 0) + ' msgs';
-    if (!vals.length) { svg.innerHTML = ''; return; }
-    const maxV = Math.max(1, ...vals), padL = 28, padR = 28, padT = 32, padB = 34, W = 600, H = 228;
-    const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]);
-    const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
-    const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z';
-    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#39ff88" stop-opacity="0.32"/><stop offset="100%" stop-color="#39ff88" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(251,191,36,0.32)" stroke-dasharray="3 3"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#39ff88" stroke-width="2.5"/>' + pts.map((p, i) => {
-      const anchor = i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'middle');
-      const valY = (p[1] - 11).toFixed(1);
-      return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#fbbf24"/>'
-        + '<text x="' + p[0].toFixed(1) + '" y="' + valY + '" fill="#e9fff2" font-size="11" font-weight="700" text-anchor="' + anchor + '">' + esc(p[2]) + '</text>'
-        + '<text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#799488" font-size="11" text-anchor="' + anchor + '">' + esc(p[3]) + '</text>';
-    }).join('');
-  }
-  function drawDonut(act24, dead24, outCnt) {
-    const svg = document.getElementById('donutChart');
-    const total = Math.max(1, act24 + dead24 + outCnt);
-    document.getElementById('pulseTag').textContent = Math.round((act24 / Math.max(1, act24 + dead24)) * 100) + '% Active';
-    document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt;
-    const r = 50, c = 2 * Math.PI * r, segs = [[act24, '#39ff88'], [dead24, '#fbbf24'], [outCnt, '#fb7185']];
-    let offset = 0;
-    svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(121,148,136,0.18)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#e9fff2" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>';
-  }
-  function paintRoster() {
-    const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
-    const rows = (S.data.members || []).filter(m => {
-      if (q && m.username.toLowerCase().indexOf(q) === -1) return false;
-      const inGc = m.in_gc !== false;
-      if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0;
-      if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc;
-      return true;
-    });
-    document.getElementById('rosterBody').innerHTML = rows.map((m, i) => {
-      const inGc = m.in_gc !== false;
-      return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td></tr>';
-    }).join('');
-  }
-  function paintArchive() {
-    const snap = S.data.last_week_top10, entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : [];
-    document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : "Last week's Top 10 yappers";
-    document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--hud-amber)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div>';
-  }
-  async function syncAll() {
-    try {
-      const r = await fetch('/api/dashboard');
-      if (!r.ok) throw new Error('HTTP');
-      const d = await r.json(); S.data = d;
-      const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), outCnt = mems.length - inGc.length;
-      const cutoff = Date.now() / 1000 - 86400, act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
-      document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24;
-      document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = outCnt;
-      drawLineChart(d.daily_7d || []); drawDonut(act24, inGc.length - act24, outCnt); paintRoster(); paintArchive();
-    } catch { toast('Sync failed'); }
-  }
-  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
-  document.getElementById('btnRefresh').addEventListener('click', syncAll);
-  document.getElementById('qSearch').addEventListener('input', paintRoster);
-  document.getElementById('qFilter').addEventListener('change', paintRoster);
-  document.getElementById('btnCopyArch').addEventListener('click', () => {
-    const entries = (S.data.last_week_top10 && S.data.last_week_top10.entries) ? S.data.last_week_top10.entries : [];
-    if (!entries.length) return toast('Empty');
-    navigator.clipboard.writeText(entries.map((e, i) => (i + 1) + '. ' + e.username + ' (' + e.weekly_msgs + ')').join(' ◈ ')).then(() => toast('Copied'));
-  });
-  syncAll(); setInterval(syncAll, 15000);
-})();
-</script>
-</body>
-</html>
-"""
 
-ADMIN_DASHBOARD_HTML = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>XAI | Admin dashboard</title>
-<style>""" + CODER_BASE_CSS + r"""</style>
-</head>
-<body>
-<div class="layout locked" id="shell">
-  <aside class="sidebar auth-only hidden" id="sidebar">
-    <div class="brand">
-      <div class="brand-top"><span class="dot" id="led"></span><span>XAI</span></div>
-      <div class="brand-sub">Admins ATX</div>
-    </div>
-    <button class="nav-btn active" type="button" data-view="ops">Operations</button>
-    <button class="nav-btn" type="button" data-view="roster">Lists</button>
-    <button class="nav-btn" type="button" data-view="commands">Staff Cmds</button>
-  </aside>
-  <main class="main" id="mainWrap">
-    <div class="card" id="authBox" style="max-width:420px;width:100%;margin:0 auto">
-      <div class="card-h"><div><h2>sudo auth</h2><p>Admin passcode required</p></div><span class="tag v">LOCKED</span></div>
-      <div class="row"><div class="grow"><input type="password" id="passIn" placeholder="X-Admin-Secret"></div><button class="btn" type="button" id="btnUnlock">Unlock</button></div>
-    </div>
-
-    <div id="adminApp" class="hidden">
-      <div class="kpi-row">
-        <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--hud-green)">0</div></div>
-        <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
-        <div class="kpi"><div class="k">Inactive</div><div class="v" id="kDead24" style="color:var(--hud-amber)">0</div></div>
-        <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--hud-rose)">0</div></div>
-      </div>
-
-      <section id="view-ops">
-        <div class="card">
-          <div class="card-h"><div><h2>Plato GC </h2><p id="bridgeMeta">Standby</p></div><div class="row"><span class="tag d" id="hostTag">Offline</span><button class="btn btn-ghost btn-sm" type="button" id="btnLock">Forgot Me</button></div></div>
-          <div id="qBar" class="tag v hidden" style="margin-bottom:10px"></div>
-          <div class="grid-2">
-            <button class="btn btn-ghost" type="button" id="actSync">Sync Members List</button>
-            <button class="btn btn-r" type="button" id="actResetWk">Reset Weekly Counter</button>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="card" style="margin-bottom:0">
-            <div class="card-h"><div><h2>Bot Announcement</h2><p>Send announcement to GC directly</p></div></div>
-            <label class="field-lbl" for="annIn">Message</label>
-            <div class="row"><div class="grow"><input id="annIn" placeholder="Announce in GC as ATXBot..."></div><button class="btn" type="button" id="btnAnn">Send</button></div>
-          </div>
-          <div class="card" style="margin-bottom:0">
-            <div class="card-h"><div><h2>Daily Quest</h2><p id="qStat">No quest is set yet!</p></div></div>
-            <div class="grid-4" style="margin-bottom:8px">
-              <div><label class="field-lbl" for="qGame">Game</label><input id="qGame" placeholder="Game"></div>
-              <div><label class="field-lbl" for="qGc">Scope</label><select id="qGc"><option value="gc">In GC</option><option value="nogc">Not in GC</option></select></div>
-              <div><label class="field-lbl" for="qCnt">No. of Games</label><input id="qCnt" type="number" value="2" min="1" max="5"></div>
-              <div><label class="field-lbl" for="qMin">Min P</label><input id="qMin" type="number" placeholder="Min Players"></div>
-            </div>
-            <div class="row"><button class="btn" type="button" id="btnSaveQ">Save Quest</button><button class="btn btn-r" type="button" id="btnClearQ">Clear</button></div>
-          </div>
-        </div>
-
-        <div class="card" style="margin-top:14px">
-          <div class="card-h"><div><h2>Plato ID change</h2><p>Merge existing records into new username and delete previous record</p></div></div>
-          <div class="row">
-            <div class="grow"><label class="field-lbl" for="mergePrev">Previous Username</label><input id="mergePrev" placeholder="Prev ID..."></div>
-            <div class="grow"><label class="field-lbl" for="mergeNew">New Username</label><input id="mergeNew" placeholder="New ID..."></div>
-            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnMergeUser">Merge Now</button></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-h"><div><h2>Link Warnings</h2><p>Weekly max 5 before auto-kick</p></div></div>
-          <div class="row">
-            <div class="grow"><label class="field-lbl" for="lwUser">Username</label><input id="lwUser" placeholder="Username..."></div>
-            <div style="width:120px"><label class="field-lbl" for="lwVal">Warnings</label><input id="lwVal" type="number" min="0" max="5" value="0"></div>
-            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnSetLw">Set</button></div>
-            <div style="align-self:flex-end"><button class="btn btn-ghost" type="button" id="btnResetLw">Reset 0</button></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-h"><div><h2>Limits &amp; Mode</h2><p>Runtime quotas &amp; maintenance toggle</p></div></div>
-          <div class="grid-4" style="margin-bottom:10px">
-            <div><label class="field-lbl" for="lAi">AI / Day</label><input id="lAi" type="number"></div>
-            <div><label class="field-lbl" for="lQ">Quests / Day</label><input id="lQ" type="number"></div>
-            <div><label class="field-lbl" for="lCd">Cooldown (s)</label><input id="lCd" type="number"></div>
-            <div><label class="field-lbl" for="lR">Reports / Day</label><input id="lR" type="number"></div>
-          </div>
-          <div class="row">
-            <div class="grow"><label class="field-lbl" for="lMaint">Bot Mode</label><select id="lMaint"><option value="false">Active</option><option value="true">Maintenance</option></select></div>
-            <div style="align-self:flex-end"><button class="btn" type="button" id="btnSaveCfg">Save Changes</button></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-h"><div><h2>Reset Quotas</h2><p>Clear daily, 6h, or weekly link counters</p></div></div>
-          <div class="row">
-            <div class="grow"><label class="field-lbl" for="rstUser">Handle</label><input id="rstUser" placeholder="Blank = all users"></div>
-            <div class="grow"><label class="field-lbl" for="rstKind">Quota Type</label><select id="rstKind"><option value="all">All</option><option value="rateprofile">Theme (6h)</option><option value="both">AI + Quest</option><option value="ai">AI</option><option value="quest">Quest</option><option value="report">Reports</option><option value="links">Link Warns</option></select></div>
-            <div style="align-self:flex-end"><button class="btn btn-g" type="button" id="btnRst">Reset</button></div>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <div class="card" style="margin-bottom:0">
-            <div class="card-h"><div><h2>AI &amp; Spam Reviews</h2><p id="revMeta">0 active</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnRelRev">Reload</button></div>
-            <div class="rev-scroll" id="revList"></div>
-          </div>
-          <div class="card" style="margin-bottom:0">
-            <div class="card-h"><div><h2>Reports</h2><p id="rptMeta">0 total</p></div><select id="rptFilter" style="width:136px"><option value="all">All</option><option value="pending">Pending</option><option value="taking_action">Acting</option><option value="solved">Solved</option><option value="useless">Fun</option></select></div>
-            <div class="list-stack" id="rptList"></div>
-          </div>
-        </div>
-      </section>
-
-      <section id="view-roster" class="hidden">
-        <div class="card">
-          <div class="card-h"><div><h2>Members List</h2><p>Moderation &amp; kick controls</p></div></div>
-          <div class="lb-tools">
-            <div class="q-wrap"><input id="qSearch" placeholder="Search username..."></div>
-            <div class="q-actions">
-              <select id="qFilter" style="width:136px"><option value="in_gc">In GC</option><option value="active">Active</option><option value="inactive">Zero Msg</option><option value="removed">Removed</option><option value="all">All</option></select>
-              <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
-            </div>
-          </div>
-          <div class="tbl-wrap"><table><thead><tr><th class="sticky-col"># Username</th><th>Status</th><th>Weekly</th><th>Lifetime</th><th>Flags</th><th>Link Warns</th><th>Last Seen</th><th>Action</th></tr></thead><tbody id="rosterBody"></tbody></table></div>
-        </div>
-
-        <div class="card">
-          <div class="card-h"><div><h2>Admins &amp; Whitelist</h2><p>Manage staff &amp; kick-shielded users</p></div></div>
-          <div class="row" style="margin-bottom:12px">
-            <div class="grow"><label class="field-lbl" for="roleIn">Username</label><input id="roleIn" placeholder="Username"></div>
-            <div class="row" style="align-self:flex-end"><button class="btn" type="button" id="btnAddAdm">+ Admin</button><button class="btn btn-e" type="button" id="btnAddWl">+ Whitelist</button></div>
-          </div>
-          <div class="grid-2">
-            <div><div class="field-lbl">Admins</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Admins</th><th>Action</th></tr></thead><tbody id="admRows"></tbody></table></div></div>
-            <div><div class="field-lbl">Whitelisted</div><div class="tbl-wrap" style="max-height:220px"><table><thead><tr><th>Whitelisted</th><th>Action</th></tr></thead><tbody id="wlRows"></tbody></table></div></div>
-          </div>
-        </div>
-      </section>
-
-      <section id="view-commands" class="hidden">
-        <div class="card">
-          <div class="card-h"><div><h2>Staff Commands</h2></div></div>
-          <div class="cmd-grid">
-            <div class="cmd-card staff"><code>!setqt &lt;game&gt; &lt;1-5&gt; [minP] [nogc]</code><p>Sets or clears today's quest.</p></div>
-            <div class="cmd-card staff"><code>!review</code><p>Tracks total filed reports.</p></div>
-            <div class="cmd-card staff"><code>!sync</code><p>Syncs GC members list.</p></div>
-            <div class="cmd-card staff"><code>!kick @user</code><p>Removes a member from the GC.</p></div>
-          </div>
-        </div>
-      </section>
-    </div>
-  </main>
-</div>
-<div class="drawer hidden" id="drawer"><div class="drawer-in"><div class="card-h"><h2 id="dId">C-0</h2><button class="btn btn-ghost btn-sm" type="button" id="btnCloseDr">Close</button></div><p style="color:var(--dim);font-size:0.76rem" id="dMeta"></p><div class="item-row" id="dReason" style="word-break:break-word"></div><input id="dNote" placeholder="Resolution note..."><div class="grid-2"><button class="btn btn-g btn-sm" type="button" data-rpt="taking_action">Taking Action</button><button class="btn btn-e btn-sm" type="button" data-rpt="solved">Solved</button><button class="btn btn-ghost btn-sm" type="button" data-rpt="pending">Pending</button><button class="btn btn-r btn-sm" type="button" data-rpt="useless">Useless</button></div><div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn btn-r btn-sm" type="button" id="btnDrKick">Kick Target</button><button class="btn btn-ghost btn-sm" type="button" id="btnDrDel">Delete</button></div></div></div>
-<div class="toast hidden" id="toast"></div>
-<script>
-(function() {
-  const S = { data: { members: [], admins: [], whitelist: [] }, rpts: [], activeRpt: null };
-  const getKey = () => localStorage.getItem('xai_root_key') || '';
-  const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Admin-Secret': getKey() });
-  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
-  function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2400); }
-  function setAuth(ok) {
-    document.getElementById('shell').classList.toggle('locked', !ok);
-    document.getElementById('sidebar').classList.toggle('hidden', !ok);
-    document.getElementById('authBox').classList.toggle('hidden', ok);
-    document.getElementById('adminApp').classList.toggle('hidden', !ok);
-  }
-  function showView(name) {
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
-    document.getElementById('view-ops').classList.toggle('hidden', name !== 'ops');
-    document.getElementById('view-roster').classList.toggle('hidden', name !== 'roster');
-    document.getElementById('view-commands').classList.toggle('hidden', name !== 'commands');
-  }
-  async function unlock() {
-    const v = document.getElementById('passIn').value.trim(); if (!v) return toast('Enter passcode');
-    const r = await fetch('/api/admin/verify', { method: 'POST', headers: { 'X-Admin-Secret': v } });
-    if (!r.ok) return toast('Invalid passcode');
-    localStorage.setItem('xai_root_key', v); document.getElementById('passIn').value = ''; setAuth(true); await syncAdmin();
-  }
-  function lock() { localStorage.removeItem('xai_root_key'); setAuth(false); }
-  async function syncAdmin() {
-    if (!getKey()) return setAuth(false);
-    const r = await fetch('/api/admin/desk', { headers: hdrs() });
-    if (r.status === 401) { lock(); return; }
-    if (!r.ok) return toast('Desk sync failed');
-    const d = await r.json(); S.data = d; setAuth(true);
-    document.getElementById('led').classList.toggle('live', Boolean(d.host_online));
-    document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby';
-    document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd');
-    document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0);
-    const qb = document.getElementById('qBar');
-    if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden');
-    const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), cutoff = Date.now() / 1000 - 86400;
-    const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
-    document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24;
-    document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = mems.length - inGc.length;
-    document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'No quest is set yet!';
-    document.getElementById('lAi').value = d.daily_ai_limit != null ? d.daily_ai_limit : 40;
-    document.getElementById('lQ').value = d.daily_quest_user_limit != null ? d.daily_quest_user_limit : 3;
-    document.getElementById('lCd').value = d.quest_global_cooldown_sec != null ? d.quest_global_cooldown_sec : 90;
-    document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3;
-    document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode));
-    paintRoster(); paintRoleTables(); loadReviews(); loadReports();
-  }
-  function paintRoster() {
-    const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
-    const rows = (S.data.members || []).filter(m => { if (q && m.username.toLowerCase().indexOf(q) === -1) return false; const inGc = m.in_gc !== false; if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0; if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc; return true; });
-    document.getElementById('rosterBody').innerHTML = rows.map((m, i) => {
-      const inGc = m.in_gc !== false, lw = m.link_warnings || 0;
-      return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td>' + (m.spam_warnings || 0) + '</td><td><span class="tag ' + (lw >= 2 ? 'r' : lw > 0 ? 'g' : 'd') + '">' + lw + '/3</span></td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td><td>' + (inGc && m.role === 'MEMBER' ? '<button class="btn btn-r btn-sm" type="button" data-kick="' + esc(m.username) + '">Kick</button>' : '—') + '</td></tr>';
-    }).join('');
-  }
-  function paintRoleTables() {
-    document.getElementById('admRows').innerHTML = (S.data.admins || []).map(u => '<tr><td>' + esc(u) + '</td><td><button class="btn btn-r btn-sm" type="button" data-rm-adm="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
-    document.getElementById('wlRows').innerHTML = (S.data.whitelist || []).map(u => '<tr><td>' + esc(u) + '</td><td><button class="btn btn-ghost btn-sm" type="button" data-rm-wl="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
-  }
-  async function runAct(type, extra) { const r = await fetch('/api/admin/action', { method: 'POST', headers: hdrs(), body: JSON.stringify(Object.assign({ type }, extra || {})) }); const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAdmin(); }
-  function kickUser(u) { if (confirm('Kick ' + u + '?')) runAct('kick', { target: u }); }
-  async function loadReviews() {
-    const r = await fetch('/api/admin/reviews', { headers: hdrs() }); if (!r.ok) return;
-    const now = Date.now() / 1000, d = await r.json();
-    const all = (d.reviews || []).filter(x => (x.strikes || 0) > 0 || (x.spam_warnings || 0) > 0 || (x.ai_cooldown_until || 0) > now);
-    const shown = all.slice(0, 4);
-    document.getElementById('revMeta').textContent = all.length + ' active (showing ' + shown.length + ')';
-    document.getElementById('revList').innerHTML = shown.length ? shown.map(x => '<div class="item-row"><span><b>' + esc(x.username) + '</b> <span class="tag v">S:' + (x.strikes || 0) + ' F:' + (x.spam_warnings || 0) + '</span></span><span class="row"><button class="btn btn-e btn-sm" type="button" data-bcast-u="' + esc(x.username) + '">Broadcast</button><button class="btn btn-ghost btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="clear_cooldown">Unbench</button><button class="btn btn-r btn-sm" type="button" data-rev-u="' + esc(x.username) + '" data-rev-a="kick">Kick</button><button class="btn btn-ghost btn-sm" type="button" data-del-rev="' + esc(x.username) + '">Delete</button></span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">Queue clear.</span></div>';
-  }
-  async function loadReports() { const r = await fetch('/api/admin/reports', { headers: hdrs() }); if (!r.ok) return; const d = await r.json(); S.rpts = d.reports || []; document.getElementById('rptMeta').textContent = (d.counts ? d.counts.total : 0) + ' total / ' + (d.counts ? d.counts.pending : 0) + ' pending'; paintReports(); }
-  function paintReports() { const f = document.getElementById('rptFilter').value, list = S.rpts.filter(r => f === 'all' || r.status === f); document.getElementById('rptList').innerHTML = list.length ? list.map(r => '<div class="item-row" style="cursor:pointer" data-open-rpt="' + esc(r.report_id) + '"><span><span class="tag v">' + esc(r.report_id) + '</span> ' + esc(r.reported_against) + '</span><span class="tag ' + (r.status === 'solved' ? 'e' : r.status === 'pending' ? 'r' : 'g') + '">' + esc(r.status) + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No reports.</span></div>'; }
-  function openDrawer(id) { const r = S.rpts.find(x => x.report_id === id); if (!r) return; S.activeRpt = r; document.getElementById('dId').textContent = r.report_id; document.getElementById('dMeta').textContent = 'vs @' + r.reported_against + ' • by @' + r.reported_by + ' • ' + ago(r.created_at); document.getElementById('dReason').textContent = r.reason; document.getElementById('dNote').value = r.admin_note || ''; document.getElementById('drawer').classList.remove('hidden'); }
-  function closeDrawer() { document.getElementById('drawer').classList.add('hidden'); S.activeRpt = null; }
-  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
-  document.getElementById('passIn').addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
-  document.getElementById('btnUnlock').addEventListener('click', unlock);
-  document.getElementById('btnLock').addEventListener('click', lock);
-  document.getElementById('btnRefresh').addEventListener('click', syncAdmin);
-  document.getElementById('qSearch').addEventListener('input', paintRoster);
-  document.getElementById('qFilter').addEventListener('change', paintRoster);
-  document.getElementById('actSync').addEventListener('click', () => runAct('sync_members'));
-  document.getElementById('actResetWk').addEventListener('click', async () => { if (!confirm('Reset weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdrs() }); toast('Reset'); syncAdmin(); });
-  document.getElementById('btnAnn').addEventListener('click', () => { const el = document.getElementById('annIn'); const v = el.value.trim(); if (!v) return; el.value = ''; runAct('announce', { message: v }); });
-  document.getElementById('btnMergeUser').addEventListener('click', async () => {
-    const prevU = document.getElementById('mergePrev').value.replace(/^@/, '').trim(), newU = document.getElementById('mergeNew').value.replace(/^@/, '').trim();
-    if (!prevU || !newU) return toast('Enter both usernames');
-    if (!confirm('Merge ' + prevU + ' into ' + newU + ' and delete ' + prevU + '?')) return;
-    const r = await fetch('/api/admin/merge_user', { method: 'POST', headers: hdrs(), body: JSON.stringify({ previous_username: prevU, new_username: newU }) });
-    const d = await r.json(); if (!r.ok) return toast(d.detail || 'Merge failed');
-    document.getElementById('mergePrev').value = ''; document.getElementById('mergeNew').value = ''; toast(d.message || 'Merged'); syncAdmin();
-  });
-  document.getElementById('btnSetLw').addEventListener('click', async () => {
-    const u = document.getElementById('lwUser').value.replace(/^@/, '').trim(), w = +document.getElementById('lwVal').value || 0;
-    if (!u) return toast('Enter username');
-    const r = await fetch('/api/admin/link_warnings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: u, action: 'set', warnings: w }) });
-    const d = await r.json(); if (!r.ok) return toast(d.detail || 'Failed'); toast(d.message || 'Updated'); syncAdmin();
-  });
-  document.getElementById('btnResetLw').addEventListener('click', async () => {
-    const u = document.getElementById('lwUser').value.replace(/^@/, '').trim();
-    if (!u) return toast('Enter username');
-    const r = await fetch('/api/admin/link_warnings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: u, action: 'reset', warnings: 0 }) });
-    const d = await r.json(); if (!r.ok) return toast(d.detail || 'Failed'); toast(d.message || 'Reset'); syncAdmin();
-  });
-  document.getElementById('btnSaveQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: document.getElementById('qGame').value.trim(), num_games: +document.getElementById('qCnt').value || 2, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' }) }); toast('Saved'); syncAdmin(); });
-  document.getElementById('btnClearQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAdmin(); });
-  document.getElementById('btnSaveCfg').addEventListener('click', async () => { await fetch('/api/admin/settings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); toast('Applied'); syncAdmin(); });
-  document.getElementById('btnRst').addEventListener('click', async () => { const u = document.getElementById('rstUser').value.replace(/^@/, '').trim(); await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdrs(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) }); document.getElementById('rstUser').value = ''; toast('Reset'); syncAdmin(); });
-  document.getElementById('btnRelRev').addEventListener('click', loadReviews);
-  document.getElementById('rptFilter').addEventListener('change', paintReports);
-  document.getElementById('btnAddAdm').addEventListener('click', async () => { const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_admin', target: u }) }); syncAdmin(); });
-  document.getElementById('btnAddWl').addEventListener('click', async () => { const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_whitelist', target: u }) }); syncAdmin(); });
-  document.getElementById('btnCloseDr').addEventListener('click', closeDrawer);
-  document.getElementById('drawer').addEventListener('click', e => { if (e.target.id === 'drawer') closeDrawer(); });
-  document.querySelectorAll('[data-rpt]').forEach(b => b.addEventListener('click', async () => { if (!S.activeRpt) return; await fetch('/api/admin/reports/update', { method: 'POST', headers: hdrs(), body: JSON.stringify({ report_id: S.activeRpt.report_id, status: b.dataset.rpt, admin_note: document.getElementById('dNote').value.trim() }) }); toast('Updated'); closeDrawer(); loadReports(); }));
-  document.getElementById('btnDrKick').addEventListener('click', () => { if (S.activeRpt) kickUser(S.activeRpt.reported_against); });
-  document.getElementById('btnDrDel').addEventListener('click', async () => { if (!S.activeRpt || !confirm('Delete report?')) return; await fetch('/api/admin/reports/' + encodeURIComponent(S.activeRpt.report_id), { method: 'DELETE', headers: hdrs() }); closeDrawer(); loadReports(); });
-  document.body.addEventListener('click', async e => {
-    const t = e.target;
-    if (t.dataset && t.dataset.kick) return kickUser(t.dataset.kick);
-    if (t.dataset && t.dataset.rmAdm) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAdmin(); }
-    if (t.dataset && t.dataset.rmWl) { await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAdmin(); }
-    if (t.dataset && t.dataset.bcastU) return runAct('announce', { message: '📣 @' + t.dataset.bcastU + ': Please keep prompts & chat clean.' });
-    if (t.dataset && t.dataset.delRev) { if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return; const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() }); const d = await r.json(); toast(d.message || 'Deleted'); return loadReviews(); }
-    if (t.dataset && t.dataset.revU && t.dataset.revA) { const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) }); const d = await r.json(); toast(d.message || 'Done'); return loadReviews(); }
-    const rpt = t.closest ? t.closest('[data-open-rpt]') : null;
-    if (rpt) openDrawer(rpt.dataset.openRpt);
-  });
-  syncAdmin(); setInterval(syncAdmin, 15000);
-})();
-</script>
-</body>
-</html>
-"""
+def _render_template(filename: str) -> HTMLResponse:
+    path = TEMPLATES_DIR / filename
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Template not found: {filename}")
+    return HTMLResponse(path.read_text(encoding="utf-8"))
 
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 @app.api_route("/member", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def member_dashboard_ui():
-    return MEMBER_DASHBOARD_HTML
+    return _render_template("member.html")
 
 
 @app.api_route("/admin", methods=["GET", "HEAD"], response_class=HTMLResponse)
 @app.api_route("/staff", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def admin_dashboard_ui():
-    return ADMIN_DASHBOARD_HTML
+    return _render_template("admin.html")
 
 
 @app.get("/health")
