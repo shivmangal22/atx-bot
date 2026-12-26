@@ -1,1 +1,184 @@
-member UI
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>XAI Dashboard</title>
+<link rel="stylesheet" href="/static/hud.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-top"><span class="dot live"></span><span>XAI</span></div>
+      <div class="brand-sub">ATX Family</div>
+    </div>
+    <button class="nav-btn active" type="button" data-view="overview">Overview</button>
+    <button class="nav-btn" type="button" data-view="commands">Commands</button>
+  </aside>
+  <main class="main">
+    <div class="kpi-row">
+      <div class="kpi"><div class="k">Active (Last 24h)</div><div class="v" id="kAct24" style="color:var(--hud-green)">0</div></div>
+      <div class="kpi"><div class="k">In GC</div><div class="v" id="kGc">0</div></div>
+      <div class="kpi"><div class="k">Inactive/0 Msgs</div><div class="v" id="kDead24" style="color:var(--hud-amber)">0</div></div>
+      <div class="kpi"><div class="k">Removed/Left</div><div class="v" id="kOut" style="color:var(--hud-rose)">0</div></div>
+    </div>
+
+    <section id="view-overview">
+      <div class="grid-main">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-h"><div><h2>Messages count (Last 7D)</h2><p>GC chats per day (IST)</p></div><span class="tag v" id="total7dTag">0 msgs</span></div>
+          <svg id="lineChart" viewBox="0 0 600 228" preserveAspectRatio="xMidYMid meet" style="width:100%;height:auto;display:block"></svg>
+        </div>
+        <div class="card" style="margin-bottom:0">
+          <div class="card-h"><div><h2>GC Chart (24h)</h2><p>Active vs Inactive</p></div><span class="tag e" id="pulseTag">0% Active</span></div>
+          <div class="donut-wrap">
+            <svg id="donutChart" width="132" height="132" viewBox="0 0 140 140" style="flex-shrink:0"></svg>
+            <div class="legend">
+              <span><i class="sw" style="background:var(--hud-green)"></i><b id="legAct">0</b>: Active</span>
+              <span><i class="sw" style="background:var(--hud-amber)"></i><b id="legDead">0</b>: Inactive</span>
+              <span><i class="sw" style="background:var(--hud-rose)"></i><b id="legOut">0</b> : Removed/Left</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-main" style="margin-top:14px">
+        <div class="card" style="margin-bottom:0">
+          <div class="card-h"><div><h2>Weekly Leaderboard (Messages)</h2><p>Resets Tues 5:00PM IST</p></div></div>
+          <div class="lb-tools">
+            <div class="q-wrap"><input id="qSearch" placeholder="Search username..."></div>
+            <div class="q-actions">
+              <select id="qFilter" style="width:136px">
+                <option value="active">Active</option><option value="in_gc">In GC</option>
+                <option value="inactive">Zero Msg</option><option value="removed">Removed</option><option value="all">All</option>
+              </select>
+              <button class="btn btn-ghost btn-sm" type="button" id="btnRefresh">Refresh</button>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sticky-col"># Username</th>
+                  <th>Status</th>
+                  <th>Weekly</th>
+                  <th>Lifetime</th>
+                  <th>Last Seen</th>
+                </tr>
+              </thead>
+              <tbody id="rosterBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:0">
+          <div class="card-h"><div><h2>Last Week Top 10</h2><p id="archSub">Last week's Top 10 yappers</p></div><button class="btn btn-ghost btn-sm" type="button" id="btnCopyArch">Copy</button></div>
+          <div class="list-stack" id="archList"><div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-commands" class="hidden">
+      <div class="card">
+        <div class="card-h"><div><h2>Commands</h2><p>Use commands with ! or ping @ATXBot / @xai</p></div></div>
+        <div class="cmd-grid">
+          <div class="cmd-card"><code>!help / !h</code><p>Shows the full command list inside GC.</p></div>
+          <div class="cmd-card"><code>!hiq / !helpquest</code><p>Creates today's daily quest games and resigns.</p></div>
+          <div class="cmd-card"><code>!theme</code><p>Rates your profile aesthetic (2 / 6h).</p></div>
+          <div class="cmd-card"><code>!toplw</code><p>Shows previous week's Top 10.</p></div>
+          <div class="cmd-card"><code>!report @user reason:&lt;txt&gt;</code><p>Files a report ID like C-23151 (3 / day).</p></div>
+          <div class="cmd-card"><code>!myreport &lt;id&gt;</code><p>Checks report status and staff note.</p></div>
+          <div class="cmd-card"><code>!leaderboard / !lbs</code><p>Current week Top 10.</p></div>
+          <div class="cmd-card"><code>!stats [@user]</code><p>Single user or your own stats.</p></div>
+          <div class="cmd-card"><code>!ai / !xai &lt;prompt&gt;</code><p>Direct AI chat (resets 1:30 PM IST).</p></div>
+          <div class="cmd-card"><code>!limit [@user]</code><p>AI quota and bench timer.</p></div>
+          <div class="cmd-card"><code>!roast / !ship / !rizz [@user]</code><p>Roast, ship score, and flirt line for one user.</p></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast hidden" id="toast"></div>
+<script>
+(function() {
+  const S = { data: { members: [], last_week_top10: null, daily_7d: [] } };
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
+  function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2400); }
+  function showView(name) {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+    document.getElementById('view-overview').classList.toggle('hidden', name !== 'overview');
+    document.getElementById('view-commands').classList.toggle('hidden', name !== 'commands');
+  }
+  function drawLineChart(series) {
+    const svg = document.getElementById('lineChart');
+    const vals = (series || []).map(x => Number(x.msgs || 0));
+    const labels = (series || []).map(x => x.label || '');
+    document.getElementById('total7dTag').textContent = vals.reduce((a, b) => a + b, 0) + ' msgs';
+    if (!vals.length) { svg.innerHTML = ''; return; }
+    const maxV = Math.max(1, ...vals), padL = 28, padR = 28, padT = 32, padB = 34, W = 600, H = 228;
+    const pts = vals.map((v, i) => [padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)), H - padB - (v / maxV) * (H - padT - padB), v, labels[i]]);
+    const lineD = pts.map((p, i) => (i === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+    const areaD = lineD + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - padB) + ' L' + pts[0][0].toFixed(1) + ',' + (H - padB) + ' Z';
+    svg.innerHTML = '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#39ff88" stop-opacity="0.32"/><stop offset="100%" stop-color="#39ff88" stop-opacity="0"/></linearGradient></defs><line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(251,191,36,0.32)" stroke-dasharray="3 3"/><path d="' + areaD + '" fill="url(#gArea)"/><path d="' + lineD + '" fill="none" stroke="#39ff88" stroke-width="2.5"/>' + pts.map((p, i) => {
+      const anchor = i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'middle');
+      const valY = (p[1] - 11).toFixed(1);
+      return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="#fbbf24"/>'
+        + '<text x="' + p[0].toFixed(1) + '" y="' + valY + '" fill="#e9fff2" font-size="11" font-weight="700" text-anchor="' + anchor + '">' + esc(p[2]) + '</text>'
+        + '<text x="' + p[0].toFixed(1) + '" y="' + (H - 12) + '" fill="#799488" font-size="11" text-anchor="' + anchor + '">' + esc(p[3]) + '</text>';
+    }).join('');
+  }
+  function drawDonut(act24, dead24, outCnt) {
+    const svg = document.getElementById('donutChart');
+    const total = Math.max(1, act24 + dead24 + outCnt);
+    document.getElementById('pulseTag').textContent = Math.round((act24 / Math.max(1, act24 + dead24)) * 100) + '% Active';
+    document.getElementById('legAct').textContent = act24; document.getElementById('legDead').textContent = dead24; document.getElementById('legOut').textContent = outCnt;
+    const r = 50, c = 2 * Math.PI * r, segs = [[act24, '#39ff88'], [dead24, '#fbbf24'], [outCnt, '#fb7185']];
+    let offset = 0;
+    svg.innerHTML = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="rgba(121,148,136,0.18)" stroke-width="14"/>' + segs.map(([val, col]) => { const len = (val / total) * c; const el = '<circle cx="70" cy="70" r="' + r + '" fill="none" stroke="' + col + '" stroke-width="14" stroke-dasharray="' + len.toFixed(1) + ' ' + c.toFixed(1) + '" stroke-dashoffset="' + (-offset).toFixed(1) + '" transform="rotate(-90 70 70)"/>'; offset += len; return el; }).join('') + '<text x="70" y="74" fill="#e9fff2" font-size="15" font-weight="800" text-anchor="middle">' + (act24 + dead24) + '</text>';
+  }
+  function paintRoster() {
+    const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
+    const rows = (S.data.members || []).filter(m => {
+      if (q && m.username.toLowerCase().indexOf(q) === -1) return false;
+      const inGc = m.in_gc !== false;
+      if (f === 'in_gc') return inGc; if (f === 'active') return inGc && m.weekly_msgs > 0;
+      if (f === 'inactive') return inGc && m.weekly_msgs === 0; if (f === 'removed') return !inGc;
+      return true;
+    });
+    document.getElementById('rosterBody').innerHTML = rows.map((m, i) => {
+      const inGc = m.in_gc !== false;
+      return '<tr style="' + (inGc ? '' : 'opacity:.55') + '"><td class="sticky-col">' + (i + 1) + '. <b>' + esc(m.username) + '</b></td><td><span class="tag ' + (inGc ? 'e' : 'r') + '">' + (inGc ? 'In' : 'Out') + '</span></td><td><b>' + m.weekly_msgs + '</b></td><td>' + m.total_msgs + '</td><td style="color:var(--dim)">' + ago(m.last_seen) + '</td></tr>';
+    }).join('');
+  }
+  function paintArchive() {
+    const snap = S.data.last_week_top10, entries = (snap && snap.entries) ? snap.entries.slice(0, 10) : [];
+    document.getElementById('archSub').textContent = snap && snap.window_label ? snap.window_label : "Last week's Top 10 yappers";
+    document.getElementById('archList').innerHTML = entries.length ? entries.map((e, i) => '<div class="item-row"><span><b style="color:var(--hud-amber)">#' + (e.rank || i + 1) + '</b> ' + esc(e.username) + '</span><span class="tag e">' + e.weekly_msgs + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No records of last week yet.</span></div>';
+  }
+  async function syncAll() {
+    try {
+      const r = await fetch('/api/dashboard');
+      if (!r.ok) throw new Error('HTTP');
+      const d = await r.json(); S.data = d;
+      const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), outCnt = mems.length - inGc.length;
+      const cutoff = Date.now() / 1000 - 86400, act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
+      document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24;
+      document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = outCnt;
+      drawLineChart(d.daily_7d || []); drawDonut(act24, inGc.length - act24, outCnt); paintRoster(); paintArchive();
+    } catch { toast('Sync failed'); }
+  }
+  document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+  document.getElementById('btnRefresh').addEventListener('click', syncAll);
+  document.getElementById('qSearch').addEventListener('input', paintRoster);
+  document.getElementById('qFilter').addEventListener('change', paintRoster);
+  document.getElementById('btnCopyArch').addEventListener('click', () => {
+    const entries = (S.data.last_week_top10 && S.data.last_week_top10.entries) ? S.data.last_week_top10.entries : [];
+    if (!entries.length) return toast('Empty');
+    navigator.clipboard.writeText(entries.map((e, i) => (i + 1) + '. ' + e.username + ' (' + e.weekly_msgs + ')').join(' ◈ ')).then(() => toast('Copied'));
+  });
+  syncAll(); setInterval(syncAll, 15000);
+})();
+</script>
+</body>
+</html>
