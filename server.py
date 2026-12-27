@@ -15,6 +15,11 @@ from pymongo import MongoClient, UpdateOne
 from google import genai
 from google.genai import types
 
+
+def _lang_debug(msg: str):
+    print(f"[LANG_DBG] {msg}", flush=True)
+
+
 try:
     from lingua import Language, LanguageDetectorBuilder
 
@@ -44,31 +49,52 @@ try:
         .with_low_accuracy_mode()
         .build()
     )
-except Exception:
+    _LINGUA_ERR = ""
+except Exception as e:
     _LINGUA = None
+    _LINGUA_ERR = str(e)
 
 
 def _init_lipi_lid():
+    errs = []
+    # Official lipi-lid entrypoint: from lipi import Lipi; Lipi.load().detect(text)
+    try:
+        from lipi import Lipi  # type: ignore
+
+        inst = Lipi.load() if hasattr(Lipi, "load") and callable(Lipi.load) else Lipi()
+        for attr in ("detect", "predict", "identify", "classify"):
+            fn = getattr(inst, attr, None)
+            if callable(fn):
+                return fn, f"lipi.Lipi.{attr}", ""
+    except Exception as e:
+        errs.append(f"lipi:{e}")
+
+    # Fallback module name: lipi_lid
     try:
         import lipi_lid as _lipi  # type: ignore
 
         for attr in ("detect", "predict", "identify", "classify"):
             fn = getattr(_lipi, attr, None)
             if callable(fn):
-                return fn
+                return fn, f"lipi_lid.{attr}", ""
         cls = getattr(_lipi, "LipiLID", None) or getattr(_lipi, "LanguageIdentifier", None)
         if callable(cls):
-            inst = cls()
+            inst = cls.load() if hasattr(cls, "load") and callable(cls.load) else cls()
             for attr in ("detect", "predict", "identify", "classify"):
                 fn = getattr(inst, attr, None)
                 if callable(fn):
-                    return fn
-    except Exception:
-        pass
-    return None
+                    return fn, f"lipi_lid.{cls.__name__}.{attr}", ""
+    except Exception as e:
+        errs.append(f"lipi_lid:{e}")
+
+    return None, "none", " | ".join(errs)
 
 
-_LIPI_DETECT = _init_lipi_lid()
+_LIPI_DETECT, _LIPI_SRC, _LIPI_ERR = _init_lipi_lid()
+_lang_debug(
+    f"startup lipi_ready={_LIPI_DETECT is not None} src={_LIPI_SRC} err='{_LIPI_ERR}' "
+    f"lingua_ready={_LINGUA is not None} lingua_err='{_LINGUA_ERR}'"
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -115,9 +141,10 @@ SPAM_WARN_COOLDOWN_SEC = 25.0
 
 LANG_GRACE_MSGS = 2
 LANG_MSGS_PER_WARN = 2
-LANG_MAX_WARNINGS = 4
+LANG_MAX_WARNINGS = 5
 LANG_WINDOW_SEC = 90 * 60
 LANG_WARN_COOLDOWN_SEC = 90.0
+LANG_MIN_CHARS = 10
 
 CASUAL_SHORT_WORDS = {
     "yes", "no", "ok", "okay", "k", "kk", "hmm", "hm", "huh", "oh", "ah", "ha", "haha",
@@ -129,11 +156,11 @@ CASUAL_SHORT_WORDS = {
 
 ROMANIZED_NON_EN_WORDS = {
     "kya", "hai", "hain", "nahi", "nahin", "nhi", "acha", "accha", "bhai", "yaar", "kuch",
-    "bata", "batao", "bol", "bolo", "kar", "karo", "karna", "kr", "skta", "skte", "sakta",
-    "sakte", "sakti", "mat", "chalo", "kaise", "kese", "kyun", "kyu", "mein", "main", "tum",
+    "bata", "batao", "bol", "bolo", "kar", "karo", "karna", "kr", "krlo", "skta", "skte", "sakta",
+    "sakte", "sakti", "mat", "chalo", "kaise", "kaisi", "kese", "kyun", "kyu", "mein", "main", "tum",
     "hum", "wala", "wali", "tha", "thi", "the", "ho", "hoga", "hogi", "apna", "meri", "tera",
     "teri", "sahi", "galat", "abhi", "kal", "par", "sab", "thik", "theek", "koi", "ye", "yeh",
-    "woh", "wo", "aur", "or", "liye", "unka", "unki", "hun", "hoon",
+    "woh", "wo", "aur", "or", "liye", "unka", "unki", "hun", "hoon", "haal", "chal",
 }
 
 LINK_PATTERNS = re.compile(
@@ -528,10 +555,10 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
     return f"🚨 SPAM ALERT 🚨\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
-def _check_lipi_romanized(cleaned: str) -> tuple[bool, float]:
+def _check_lipi_romanized(cleaned: str) -> tuple[bool, float, str]:
     """Step 2: Check Romanized Indic/code-mixed text via lipi-lid if available."""
     if _LIPI_DETECT is None:
-        return False, 0.0
+        return False, 0.0, "unavailable"
     try:
         res = _LIPI_DETECT(cleaned)
         label, conf = "", 0.0
@@ -546,19 +573,19 @@ def _check_lipi_romanized(cleaned: str) -> tuple[bool, float]:
             label = str(res or "").lower()
         if label and label not in ("en", "eng", "english", "other", "unknown"):
             if conf <= 0.0 or conf >= 0.65:
-                return True, conf
-        return False, conf
-    except Exception:
-        return False, 0.0
+                return True, conf, label
+        return False, conf, label or "unknown"
+    except Exception as e:
+        return False, 0.0, f"err:{e}"
 
 
-def is_non_english_message(text: str, sender: str = "") -> bool:
+def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
     cleaned = (text or "").strip()
     if not cleaned or cleaned.startswith(PREFIX) or LINK_PATTERNS.search(cleaned):
-        return False
+        return False, "skip_cmd_or_link"
     words = [w.lower().strip(".,!?\"'()[]{}:;@") for w in cleaned.split() if w.strip(".,!?\"'()[]{}:;@")]
     if not words:
-        return False
+        return False, "skip_empty"
 
     # Step 1: Non-Latin scripts first (Devanagari, Telugu, Tamil, Arabic, CJK, etc.)
     letters_only = re.sub(
@@ -566,45 +593,74 @@ def is_non_english_message(text: str, sender: str = "") -> bool:
         "",
         cleaned,
     )
+    non_ascii_ratio = 0.0
     if letters_only:
         non_ascii = sum(1 for ch in letters_only if ord(ch) > 127)
-        if non_ascii >= 3 and (non_ascii / len(letters_only)) >= 0.45:
-            return True
+        non_ascii_ratio = non_ascii / len(letters_only)
+        if non_ascii >= 3 and non_ascii_ratio >= 0.45:
+            _lang_debug(
+                f"sender={sender} len_w={len(words)} len_c={len(cleaned)} "
+                f"non_ascii_ratio={non_ascii_ratio:.2f} decision=FLAG(script) text='{cleaned[:60]}'"
+            )
+            return True, "script"
 
-    # Relaxed short-chat / abbreviation guard for normal peaceful conversations
-    if len(words) <= 2 or len(cleaned) < 20:
-        return False
+    # Relaxed short-chat / abbreviation guard (floor reduced to 10-12 chars)
     if all(w in CASUAL_SHORT_WORDS for w in words):
-        return False
+        _lang_debug(f"sender={sender} decision=SKIP(casual_words) text='{cleaned[:60]}'")
+        return False, "casual_words"
+    if len(cleaned) < LANG_MIN_CHARS or len(words) < 2:
+        _lang_debug(
+            f"sender={sender} len_w={len(words)} len_c={len(cleaned)} "
+            f"non_ascii_ratio={non_ascii_ratio:.2f} decision=SKIP(too_short) text='{cleaned[:60]}'"
+        )
+        return False, "too_short"
 
     # Step 2: Romanized Indic / code-mixed check (lipi-lid)
-    lipi_hit, lipi_conf = _check_lipi_romanized(cleaned)
-    if lipi_hit and lipi_conf >= 0.70:
-        return True
+    lipi_hit, lipi_conf, lipi_lang = _check_lipi_romanized(cleaned)
 
-    # Step 3: Restricted lingua-py fallback on longer messages
-    if _LINGUA is not None and len(words) >= 4 and len(cleaned) >= 24:
+    # Step 3: Restricted lingua-py fallback on 2+ word / 10+ char messages
+    lingua_top, lingua_conf, lingua_en_conf = "none", 0.0, 0.0
+    lingua_hit = False
+    if _LINGUA is not None:
         try:
             scores = _LINGUA.compute_language_confidence_values(cleaned)
             if scores:
-                top_lang, top_conf = scores[0].language, float(scores[0].value)
-                en_conf = next((float(s.value) for s in scores if s.language == Language.ENGLISH), 0.0)
-                if top_lang != Language.ENGLISH and top_conf >= 0.78 and (top_conf - en_conf) >= 0.30:
-                    return True
-        except Exception:
-            pass
+                top_lang, lingua_conf = scores[0].language, float(scores[0].value)
+                lingua_top = getattr(top_lang, "name", str(top_lang))
+                lingua_en_conf = next((float(s.value) for s in scores if s.language == Language.ENGLISH), 0.0)
+                if top_lang != Language.ENGLISH and lingua_conf >= 0.72 and (lingua_conf - lingua_en_conf) >= 0.25:
+                    lingua_hit = True
+        except Exception as e:
+            lingua_top = f"err:{e}"
 
     non_en_hits = sum(1 for w in words if w in ROMANIZED_NON_EN_WORDS)
-    if non_en_hits >= 3 and (non_en_hits / len(words)) >= 0.45:
-        return True
+    roman_ratio = non_en_hits / len(words)
+    roman_hit = non_en_hits >= 2 and roman_ratio >= 0.35
 
-    return False
+    decision = "PASS"
+    flagged = False
+    if lipi_hit and (lipi_conf <= 0.0 or lipi_conf >= 0.65):
+        flagged, decision = True, "FLAG(lipi)"
+    elif lingua_hit:
+        flagged, decision = True, "FLAG(lingua)"
+    elif roman_hit:
+        flagged, decision = True, "FLAG(roman_list)"
+
+    _lang_debug(
+        f"sender={sender} len_w={len(words)} len_c={len(cleaned)} non_ascii_ratio={non_ascii_ratio:.2f} "
+        f"lipi=({lipi_hit},{lipi_conf:.2f},{lipi_lang}) "
+        f"lingua=({lingua_top},{lingua_conf:.2f},en={lingua_en_conf:.2f}) "
+        f"roman=({non_en_hits}/{len(words)},{roman_ratio:.2f}) "
+        f"decision={decision} text='{cleaned[:60]}'"
+    )
+    return flagged, decision
 
 
 def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict | None]:
     if is_ignored_sender(sender):
         return None, None
-    if not is_non_english_message(text, sender=sender):
+    flagged, reason = is_non_english_message(text, sender=sender)
+    if not flagged:
         return None, None
     key = sender.lower().strip()
     now = time.time()
@@ -619,17 +675,27 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
         last_warn = user_lang_last_warn_ts.get(key, 0.0)
         last_level = user_lang_last_warn_level.get(key, 0)
 
+    warn_level = (
+        0
+        if hits <= LANG_GRACE_MSGS
+        else min(LANG_MAX_WARNINGS, 1 + ((hits - (LANG_GRACE_MSGS + 1)) // LANG_MSGS_PER_WARN))
+    )
+    kick_trigger_hits = LANG_GRACE_MSGS + (LANG_MAX_WARNINGS * LANG_MSGS_PER_WARN) + 1
+    _lang_debug(
+        f"mod sender={sender} reason={reason} hits={hits} grace={LANG_GRACE_MSGS} "
+        f"warn_level={warn_level} last_level={last_level} kick_at={kick_trigger_hits} "
+        f"admin_exempt={admin_exempt_kick}"
+    )
+
     if hits <= LANG_GRACE_MSGS:
         return None, None
-
-    warn_level = min(LANG_MAX_WARNINGS, 1 + ((hits - (LANG_GRACE_MSGS + 1)) // LANG_MSGS_PER_WARN))
-    kick_trigger_hits = LANG_GRACE_MSGS + (LANG_MAX_WARNINGS * LANG_MSGS_PER_WARN) + 1
 
     if hits >= kick_trigger_hits and not admin_exempt_kick:
         with lang_lock:
             if key in pending_lang_kicks:
                 return None, None
             pending_lang_kicks.add(key)
+        _lang_debug(f"mod sender={sender} action=QUEUE_KICK hits={hits}")
         return None, {
             "type": "kick",
             "targets": [sender],
@@ -641,6 +707,7 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
         with lang_lock:
             user_lang_last_warn_ts[key] = now
             user_lang_last_warn_level[key] = warn_level
+        _lang_debug(f"mod sender={sender} action=WARN#{warn_level}")
         return (
             f"@{sender} warning #{warn_level}\n⌯⌲ 𝗨𝘀𝗲 𝗲𝗻𝗴𝗹𝗶𝘀𝗵 𝗼𝗻𝗹𝘆 𝗶𝗻 𝘁𝗵𝗲 𝗚𝗖 𝗮𝗻𝗱 𝗲𝗻𝗷𝗼𝘆 𝘁𝗵𝗲 𝗩𝗶𝗯𝗲𝘀 ✨😼",
             None,
@@ -1520,7 +1587,15 @@ def admin_dashboard_ui():
 @app.get("/health")
 def health():
     tracked = members_col.count_documents({"in_gc": {"$ne": False}}) if members_col is not None else 0
-    return {"status": "online", "bot": BOT_NAME, "mongo_connected": members_col is not None, "tracked_members_in_gc": tracked, "buffered_users": len(pending_updates)}
+    return {
+        "status": "online",
+        "bot": BOT_NAME,
+        "mongo_connected": members_col is not None,
+        "tracked_members_in_gc": tracked,
+        "buffered_users": len(pending_updates),
+        "lipi_ready": _LIPI_DETECT is not None,
+        "lingua_ready": _LINGUA is not None,
+    }
 
 
 @app.post("/kick_result")
