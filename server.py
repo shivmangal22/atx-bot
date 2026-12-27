@@ -47,6 +47,29 @@ try:
 except Exception:
     _LINGUA = None
 
+
+def _init_lipi_lid():
+    try:
+        import lipi_lid as _lipi  # type: ignore
+
+        for attr in ("detect", "predict", "identify", "classify"):
+            fn = getattr(_lipi, attr, None)
+            if callable(fn):
+                return fn
+        cls = getattr(_lipi, "LipiLID", None) or getattr(_lipi, "LanguageIdentifier", None)
+        if callable(cls):
+            inst = cls()
+            for attr in ("detect", "predict", "identify", "classify"):
+                fn = getattr(inst, attr, None)
+                if callable(fn):
+                    return fn
+    except Exception:
+        pass
+    return None
+
+
+_LIPI_DETECT = _init_lipi_lid()
+
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
@@ -92,7 +115,7 @@ SPAM_WARN_COOLDOWN_SEC = 25.0
 
 LANG_GRACE_MSGS = 2
 LANG_MSGS_PER_WARN = 2
-LANG_MAX_WARNINGS = 5
+LANG_MAX_WARNINGS = 4
 LANG_WINDOW_SEC = 90 * 60
 LANG_WARN_COOLDOWN_SEC = 90.0
 
@@ -316,6 +339,7 @@ lang_lock = threading.Lock()
 user_lang_hit_ts_hist: dict[str, list[float]] = {}
 user_lang_last_warn_ts: dict[str, float] = {}
 user_lang_last_warn_level: dict[str, int] = {}
+user_lang_recent_texts: dict[str, deque] = {}
 pending_lang_kicks: set[str] = set()
 
 rate_profile_lock = threading.Lock()
@@ -504,7 +528,31 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
     return f"🚨 SPAM ALERT 🚨\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
-def is_non_english_message(text: str) -> bool:
+def _check_lipi_romanized(cleaned: str) -> tuple[bool, float]:
+    """Step 2: Check Romanized Indic/code-mixed text via lipi-lid if available."""
+    if _LIPI_DETECT is None:
+        return False, 0.0
+    try:
+        res = _LIPI_DETECT(cleaned)
+        label, conf = "", 0.0
+        if isinstance(res, dict):
+            label = str(res.get("lang") or res.get("language") or res.get("label") or "").lower()
+            conf = float(res.get("confidence") or res.get("score") or 0.0)
+        elif isinstance(res, (tuple, list)) and res:
+            label = str(res[0] or "").lower()
+            if len(res) > 1 and isinstance(res[1], (int, float)):
+                conf = float(res[1])
+        else:
+            label = str(res or "").lower()
+        if label and label not in ("en", "eng", "english", "other", "unknown"):
+            if conf <= 0.0 or conf >= 0.65:
+                return True, conf
+        return False, conf
+    except Exception:
+        return False, 0.0
+
+
+def is_non_english_message(text: str, sender: str = "") -> bool:
     cleaned = (text or "").strip()
     if not cleaned or cleaned.startswith(PREFIX) or LINK_PATTERNS.search(cleaned):
         return False
@@ -512,9 +560,9 @@ def is_non_english_message(text: str) -> bool:
     if not words:
         return False
 
-    # Clear non-Latin script messages (e.g., Devanagari, Arabic, CJK, Cyrillic)
+    # Step 1: Non-Latin scripts first (Devanagari, Telugu, Tamil, Arabic, CJK, etc.)
     letters_only = re.sub(
-        r"[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0980-\u09FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0E00-\u0E7F]+",
+        r"[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0980-\u09FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0C00-\u0C7F\u0E00-\u0E7F]+",
         "",
         cleaned,
     )
@@ -523,32 +571,40 @@ def is_non_english_message(text: str) -> bool:
         if non_ascii >= 3 and (non_ascii / len(letters_only)) >= 0.45:
             return True
 
-    # Relaxed short-chat / abbreviation handling for normal peaceful conversations
-    if len(words) <= 2 or len(cleaned) < 24:
+    # Relaxed short-chat / abbreviation guard for normal peaceful conversations
+    if len(words) <= 2 or len(cleaned) < 20:
         return False
     if all(w in CASUAL_SHORT_WORDS for w in words):
         return False
 
-    # High-confidence Lingua check only on longer messages
-    if _LINGUA is not None and len(words) >= 6 and len(cleaned) >= 32:
+    # Step 2: Romanized Indic / code-mixed check (lipi-lid)
+    lipi_hit, lipi_conf = _check_lipi_romanized(cleaned)
+    if lipi_hit and lipi_conf >= 0.70:
+        return True
+
+    # Step 3: Restricted lingua-py fallback on longer messages
+    if _LINGUA is not None and len(words) >= 4 and len(cleaned) >= 24:
         try:
             scores = _LINGUA.compute_language_confidence_values(cleaned)
             if scores:
                 top_lang, top_conf = scores[0].language, float(scores[0].value)
                 en_conf = next((float(s.value) for s in scores if s.language == Language.ENGLISH), 0.0)
-                if top_lang != Language.ENGLISH and top_conf >= 0.80 and (top_conf - en_conf) >= 0.35:
+                if top_lang != Language.ENGLISH and top_conf >= 0.78 and (top_conf - en_conf) >= 0.30:
                     return True
         except Exception:
             pass
 
     non_en_hits = sum(1 for w in words if w in ROMANIZED_NON_EN_WORDS)
-    return non_en_hits >= 3 and (non_en_hits / len(words)) >= 0.45
+    if non_en_hits >= 3 and (non_en_hits / len(words)) >= 0.45:
+        return True
+
+    return False
 
 
 def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict | None]:
     if is_ignored_sender(sender):
         return None, None
-    if not is_non_english_message(text):
+    if not is_non_english_message(text, sender=sender):
         return None, None
     key = sender.lower().strip()
     now = time.time()
@@ -563,11 +619,9 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
         last_warn = user_lang_last_warn_ts.get(key, 0.0)
         last_level = user_lang_last_warn_level.get(key, 0)
 
-    # First 2 non-English messages are tracked silently as grace buffer.
     if hits <= LANG_GRACE_MSGS:
         return None, None
 
-    # After grace buffer, every 2 non-English messages add 1 warning (up to warning #5).
     warn_level = min(LANG_MAX_WARNINGS, 1 + ((hits - (LANG_GRACE_MSGS + 1)) // LANG_MSGS_PER_WARN))
     kick_trigger_hits = LANG_GRACE_MSGS + (LANG_MAX_WARNINGS * LANG_MSGS_PER_WARN) + 1
 
@@ -588,7 +642,7 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
             user_lang_last_warn_ts[key] = now
             user_lang_last_warn_level[key] = warn_level
         return (
-            f"@{sender} warning #{warn_level}\n𝗘𝗻𝗴𝗹𝗶𝘀𝗵 𝗼𝗻𝗹𝘆 𝗶𝗻 𝘁𝗵𝗲 𝗚𝗖 🙊",
+            f"@{sender} warning #{warn_level}\n⌯⌲ 𝗨𝘀𝗲 𝗲𝗻𝗴𝗹𝗶𝘀𝗵 𝗼𝗻𝗹𝘆 𝗶𝗻 𝘁𝗵𝗲 𝗚𝗖 𝗮𝗻𝗱 𝗲𝗻𝗷𝗼𝘆 𝘁𝗵𝗲 𝗩𝗶𝗯𝗲𝘀 ✨😼",
             None,
         )
     return None, None
@@ -628,7 +682,7 @@ def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple
             "announce_on_success": True,
         }
     return (
-        f"@{sender} warning #{new_warns}\n𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
+        f"@{sender} warning #{new_warns}\n⌯⌲ 𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
         None,
     )
 
@@ -1493,6 +1547,7 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
         with lang_lock:
             user_lang_hit_ts_hist.pop(key, None)
             user_lang_last_warn_level.pop(key, None)
+            user_lang_recent_texts.pop(key, None)
         if payload.announce_on_success:
             if payload.reason == "link_spam":
                 msg = f"⌯⌲ {username} has been kicked from the GC for repeatedly sending links 😠"
@@ -1824,11 +1879,13 @@ def api_admin_reset_limits(payload: ResetLimitsPayload, x_admin_secret: str = He
                 user_lang_hit_ts_hist.clear()
                 user_lang_last_warn_ts.clear()
                 user_lang_last_warn_level.clear()
+                user_lang_recent_texts.clear()
                 pending_lang_kicks.clear()
             else:
                 user_lang_hit_ts_hist.pop(key, None)
                 user_lang_last_warn_ts.pop(key, None)
                 user_lang_last_warn_level.pop(key, None)
+                user_lang_recent_texts.pop(key, None)
                 pending_lang_kicks.discard(key)
     for cache, lock, kinds in ((ai_usage_cache, ai_usage_lock, ("ai", "both", "all")), (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")), (report_usage_cache, report_usage_lock, ("report", "all"))):
         if payload.kind in kinds:
@@ -1865,6 +1922,7 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
         user_lang_hit_ts_hist.clear()
         user_lang_last_warn_ts.clear()
         user_lang_last_warn_level.clear()
+        user_lang_recent_texts.clear()
         pending_lang_kicks.clear()
     return {"status": "ok", "message": "Weekly tallies zeroed"}
 
