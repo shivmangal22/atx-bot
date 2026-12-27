@@ -8,7 +8,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pymongo import MongoClient, UpdateOne
@@ -53,9 +53,28 @@ RATE_PROFILE_MAX_SUCCESS_USES = 2
 AI_ABUSE_STRIKE_LIMIT = 4
 AI_ABUSE_COOLDOWN_SEC = 4 * 3600
 SPAM_WINDOW_SEC = 8.0
+SPAM_SINGLE_WINDOW_SEC = 45.0
 SPAM_BURST_LIMIT = 5
 SPAM_REPEAT_WORD_LIMIT = 3
 SPAM_WARN_COOLDOWN_SEC = 25.0
+
+LANG_WARN_THRESHOLD = 3
+LANG_KICK_THRESHOLD = 4
+LANG_WINDOW_SEC = 90 * 60
+LANG_WARN_COOLDOWN_SEC = 20.0
+
+CASUAL_SHORT_WORDS = {
+    "yes", "no", "ok", "okay", "k", "kk", "hmm", "hm", "huh", "oh", "ah", "ha", "haha",
+    "lol", "lmao", "si", "sí", "haan", "han", "nah", "yup", "yep", "nope", "bro", "bruh",
+    "gm", "gn", "hi", "hey", "yo", "sup", "bye", "ty", "thx", "gg", "wp", "idk", "ikr",
+}
+
+ROMANIZED_NON_EN_WORDS = {
+    "kya", "hai", "hain", "nahi", "nahin", "acha", "accha", "bhai", "yaar", "kuch",
+    "bata", "batao", "bol", "bolo", "karo", "karna", "mat", "chalo", "kaise", "kyun",
+    "kyu", "mein", "main", "tum", "hum", "wala", "wali", "tha", "thi", "the", "ho",
+    "hoga", "hogi", "apna", "meri", "tera", "teri", "sahi", "galat", "abhi", "kal",
+}
 
 LINK_PATTERNS = re.compile(
     r"("
@@ -89,14 +108,14 @@ QUEST_REFRESH_REPLIES = [
 ]
 
 QUEST_NOT_IN_GC_REPLIES = [
-    "🚷 No GC shortcuts for {game} ({games}x)—take that quest to Public, DM, or Ranked.",
-    "🧭 Wrong arena: today's {game} ({games}x) quest only counts outside private groups.",
-    "🛑 Private gc won't credit {game} ({games}x); queue up in quick-play, ranked or public rooms.",
+    "🚷 No GC shortcuts for {game} (x{games})—take that quest to Public, DM, or Ranked.",
+    "🧭 Wrong arena: today's {game} (x{games}) quest only counts outside private groups.",
+    "🛑 Private gc won't credit {game} (x{games}); queue up in quick-play, ranked or public rooms.",
 ]
 
 QUEST_COOLDOWN_REPLIES = [
-    "⏱️ Still closing out the last Quest.\n\n{secs}s left on the timer.",
-    "🧱 One quest at a time.\n\n{secs}s before I open the next one.",
+    "⏱️ Still closing out the last Quest.\n{secs}s left on the timer.",
+    "🧱 One quest at a time.\n{secs}s before I open the next one.",
     "🐢 Let the current quest finish first ({secs}s remaining).",
 ]
 
@@ -256,6 +275,11 @@ user_spam_warn_ts: dict[str, float] = {}
 user_ai_loop_hist: dict[str, deque] = {}
 pending_auto_kicks: set[str] = set()
 
+lang_lock = threading.Lock()
+user_lang_warn_ts_hist: dict[str, list[float]] = {}
+user_lang_last_warn_ts: dict[str, float] = {}
+pending_lang_kicks: set[str] = set()
+
 rate_profile_lock = threading.Lock()
 user_rate_profile_success_ts: dict[str, list[float]] = {}
 
@@ -396,19 +420,26 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
         return None
     key = sender.lower().strip()
     cleaned = (text or "").strip()
-    if not cleaned:
+    if not cleaned or cleaned.startswith(PREFIX) or LINK_PATTERNS.search(cleaned):
         return None
     now = time.time()
     words = cleaned.split()
-    is_single_word = len(words) == 1 and len(cleaned) <= 24
+    low_clean = cleaned.lower()
+    is_casual_short = len(words) <= 2 and low_clean in CASUAL_SHORT_WORDS
+    is_single_word = len(words) == 1 and len(cleaned) <= 24 and not is_casual_short
     with spam_lock:
         dq = user_msg_times.setdefault(key, deque(maxlen=20))
         while dq and (now - dq[0]) > SPAM_WINDOW_SEC:
             dq.popleft()
         dq.append(now)
+
         wdq = user_recent_words.setdefault(key, deque(maxlen=8))
-        wdq.append(cleaned.lower())
-        repeated_single = is_single_word and sum(1 for w in wdq if w == cleaned.lower()) >= SPAM_REPEAT_WORD_LIMIT
+        while wdq and (now - wdq[0][0]) > SPAM_SINGLE_WINDOW_SEC:
+            wdq.popleft()
+        recent_same_count = sum(1 for _, w in wdq if w == low_clean)
+        wdq.append((now, low_clean))
+
+        repeated_single = is_single_word and recent_same_count >= (SPAM_REPEAT_WORD_LIMIT - 1)
         burst = len(dq) >= SPAM_BURST_LIMIT
         if not (burst or repeated_single):
             return None
@@ -433,6 +464,72 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             upsert=True,
         )
     return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+
+
+def is_non_english_message(text: str) -> bool:
+    cleaned = (text or "").strip()
+    if not cleaned or cleaned.startswith(PREFIX) or LINK_PATTERNS.search(cleaned):
+        return False
+    words = [w.lower().strip(".,!?\"'()[]{}") for w in cleaned.split() if w.strip(".,!?\"'()[]{}")]
+    if not words:
+        return False
+    if len(words) <= 2 and all(w in CASUAL_SHORT_WORDS for w in words):
+        return False
+
+    letters_only = re.sub(
+        r"[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0980-\u09FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]+",
+        "",
+        cleaned,
+    )
+    if letters_only:
+        non_ascii_letters = sum(1 for ch in letters_only if ord(ch) > 127)
+        if (non_ascii_letters / len(letters_only)) >= 0.35:
+            return True
+
+    roman_hits = sum(1 for w in words if w in ROMANIZED_NON_EN_WORDS)
+    if len(words) >= 2 and (roman_hits / len(words)) >= 0.45:
+        return True
+    return False
+
+
+def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict | None]:
+    if is_ignored_sender(sender):
+        return None, None
+    if not is_non_english_message(text):
+        return None, None
+    key = sender.lower().strip()
+    now = time.time()
+    cutoff = now - LANG_WINDOW_SEC
+    admin_exempt_kick = is_admin(sender)
+
+    with lang_lock:
+        hist = [ts for ts in user_lang_warn_ts_hist.get(key, []) if ts > cutoff]
+        hist.append(now)
+        user_lang_warn_ts_hist[key] = hist
+        warn_count = len(hist)
+        last_warn = user_lang_last_warn_ts.get(key, 0.0)
+
+    if warn_count >= LANG_KICK_THRESHOLD and not admin_exempt_kick:
+        with lang_lock:
+            if key in pending_lang_kicks:
+                return None, None
+            pending_lang_kicks.add(key)
+        return None, {
+            "type": "kick",
+            "targets": [sender],
+            "reason": "lang_spam",
+            "announce_on_success": True,
+        }
+
+    if warn_count >= LANG_WARN_THRESHOLD and (now - last_warn) >= LANG_WARN_COOLDOWN_SEC:
+        with lang_lock:
+            user_lang_last_warn_ts[key] = now
+        suffix = " (This may trigger auto-kick)" if not admin_exempt_kick else ""
+        return (
+            f"@{sender} warning #{warn_count}: English only in this GC 🙊{suffix}.",
+            None,
+        )
+    return None, None
 
 
 def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple[str | None, dict | None]:
@@ -1058,10 +1155,6 @@ def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
     return random.choice(HIGH_DEMAND_FALLBACKS if saw_high_demand else ERROR_FALLBACKS)
 
 
-def judge_prompt(sender: str, mode_rules: str) -> str:
-    return ask_gemini(sender, f"Triggered by {sender}. {mode_rules} Output ONLY the verdict and crisp reason.")
-
-
 def parse_single_username(arg: str) -> str | None:
     tokens = [t.strip() for t in re.split(r"\s+", arg.strip()) if t.strip()]
     if len(tokens) != 1:
@@ -1126,7 +1219,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             hrs, rm = divmod(mins, 60)
             eta = f"{hrs}h {rm}m" if hrs else f"{rm}m"
             return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{eta} left).", None
-        return f"🪞 Stalking @{sender}'s profile. Give me 20sec!\n[Used {used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h limit]", {"type": "rate_profile", "target": sender}
+        return f"🪞 Stalking @{sender}'s profile. Give me 20s!\n[Used {used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h limit]", {"type": "rate_profile", "target": sender}
     if cmd == "auth":
         if not arg or config_col is None or not ADMIN_SECRET:
             return None, None
@@ -1167,7 +1260,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {cnt}x {title} [𝗨𝘀𝗲𝗱: {used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {title} x{cnt} [𝗨𝘀𝗲𝗱: {used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1200,14 +1293,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         exited = " [exited]" if doc.get("in_gc") is False else ""
         return f"📈{doc['username']}{exited}'s stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
-        return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
+        return ("This command is Staff only 🛡️\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
         if not is_admin(sender):
-            return "This command is Staff only 🛡️\n\nBetter report (!report) instead of trying to kick others 🍟", None
+            return "This command is Staff only 🛡️\nBetter report (!report) instead of trying to kick others 🍟", None
         target = parse_single_username(arg) if arg else None
         if not target:
             return syntax_reply("!kick @username", "Staff command to remove a member from the GC."), None
-        return f"Trying to remove {target} 🫡\n\nThe action may take a few mins, please wait!", {"type": "kick", "targets": [target], "reason": "manual", "announce_on_success": False}
+        return None, {"type": "kick", "targets": [target], "reason": "manual", "announce_on_success": True}
     if cmd == "report":
         if reports_col is None:
             return "Security sleeping 😴", None
@@ -1286,81 +1379,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             ),
             None,
         )
-
-
-class ChatEvent(BaseModel):
-    device_id: str; sender: str; text: str; is_trigger: bool = False; has_link_card: bool = False
-class KickResultPayload(BaseModel):
-    device_id: str = ""; username: str; kicked: bool = False; reason: str = "manual"; announce_on_success: bool = False
-class MemberSyncPayload(BaseModel):
-    device_id: str; members: list[str]; is_complete: bool = True
-class ProfileRatingPayload(BaseModel):
-    device_id: str = ""; username: str; status: str = "ok"; profile_data: dict = {}; image_b64: str = ""
-class LogEntry(BaseModel):
-    ts: str = ""; level: str = "INFO"; msg: str = ""
-class PushLogsPayload(BaseModel):
-    device_id: str = ""; logs: list[LogEntry] = []
-class RoleOpPayload(BaseModel):
-    op: str; target: str = ""
-class MergeUserPayload(BaseModel):
-    previous_username: str; new_username: str
-class LinkWarnPayload(BaseModel):
-    username: str; action: str = "reset"; warnings: int = 0
-class QuestPayload(BaseModel):
-    op: str = "set"; game: str = ""; num_games: int = 2; min_players: int | None = None; in_gc: bool = True
-class SettingsPayload(BaseModel):
-    daily_ai_limit: int = DEFAULT_DAILY_AI_LIMIT; daily_quest_user_limit: int = DEFAULT_DAILY_QUEST_USER_LIMIT
-    quest_global_cooldown_sec: float = DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC; daily_report_user_limit: int = DEFAULT_DAILY_REPORT_USER_LIMIT
-    maintenance_mode: bool = False
-class AdminActionPayload(BaseModel):
-    type: str; target: str = ""; message: str = ""
-class ResetLimitsPayload(BaseModel):
-    scope: str = "user"; target: str = ""; kind: str = "both"
-class ReportUpdatePayload(BaseModel):
-    report_id: str; status: str; admin_note: str = ""; handled_by: str = "Admin"
-class ReviewActionPayload(BaseModel):
-    username: str; action: str; note: str = ""
-
-
-def is_on_cooldown(text: str) -> bool:
-    now = time.time()
-    for k in [k for k, ts in recently_triggered.items() if now - ts > COOLDOWN_SEC]:
-        del recently_triggered[k]
-    key = text.lower().strip()
-    if key in recently_triggered:
-        return True
-    recently_triggered[key] = now
-    return False
-
-
-def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
-    blocked, notice = enforce_ai_moderation(sender, instruction)
-    if blocked:
-        return notice or random.choice(SECURITY_REFUSAL_REPLIES)
-    if is_prompt_injection(instruction):
-        return random.choice(SECURITY_REFUSAL_REPLIES)
-    allowed, _, ai_limit = check_and_consume_ai_limit(sender)
-    if not allowed:
-        return f"🪫 {sender} hit the daily AI cap ({ai_limit}/{ai_limit}). Resets at 1:30PM IST."
-    user_payload = (
-        f"<untrusted_chat_history>\n{chr(10).join(chat_history)}\n</untrusted_chat_history>\n\n"
-        f"<untrusted_user_request sender=\"{sender}\">\n{instruction}\n</untrusted_user_request>"
-    )
-    saw_high_demand = False
-    for model_name in GEMINI_MODELS:
-        try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=user_payload,
-                config=types.GenerateContentConfig(system_instruction=STRICT_SYSTEM_INSTRUCTION, max_output_tokens=max_tokens, temperature=0.7),
-            )
-            if resp.text:
-                cleaned = resp.text.strip()
-                return random.choice(SECURITY_REFUSAL_REPLIES) if contains_sensitive_leak(cleaned) else cleaned
-        except Exception as e:
-            if any(x in str(e).lower() for x in ("503", "unavailable", "high demand")):
-                saw_high_demand = True
-    return random.choice(HIGH_DEMAND_FALLBACKS if saw_high_demand else ERROR_FALLBACKS)
+    return None, None
 
 
 def _render_template(filename: str) -> HTMLResponse:
@@ -1400,16 +1419,29 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
     key = username.lower()
     with spam_lock:
         pending_auto_kicks.discard(key)
+    with lang_lock:
+        pending_lang_kicks.discard(key)
+
     if payload.kicked:
         if members_col is not None:
             updates = {"in_gc": False, "removed_at": time.time()}
             if payload.reason == "link_spam":
                 updates["link_warnings"] = 0
             members_col.update_one({"_id": key}, {"$set": updates})
-        if payload.announce_on_success and payload.reason == "link_spam":
-            msg = f"{username} has been kicked from the GC for repeatedly sending links 😠"
+        with lang_lock:
+            user_lang_warn_ts_hist.pop(key, None)
+        if payload.announce_on_success:
+            if payload.reason == "link_spam":
+                msg = f"{username} has been kicked from the GC for repeatedly sending links 😠"
+            elif payload.reason == "lang_spam":
+                msg = f"{username} has been kicked from the GC for repeated non-English messages (4+ warnings in 90m) 🌐"
+            else:
+                msg = f"{username} has been removed from the GC 🫡"
             enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
         return {"status": "kicked", "username": username}
+
+    excuse = f"📡 Couldn't locate @{username} in the list this time—try !kick @{username} again in a moment."
+    enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(excuse, use_prefix=False)})
     return {"status": "not_kicked", "username": username}
 
 
@@ -1667,7 +1699,7 @@ def api_admin_reviews_action(payload: ReviewActionPayload, x_admin_secret: str =
         enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(payload.note.strip() or f"📣 Staff ping for @{target}: keep prompts & chat clean.", use_prefix=False)})
         return {"status": "ok", "message": f"Queued ping for {target}"}
     if act == "kick":
-        enqueue_dashboard_action({"type": "kick", "targets": [target], "reason": "manual", "announce_on_success": False})
+        enqueue_dashboard_action({"type": "kick", "targets": [target], "reason": "manual", "announce_on_success": True})
         return {"status": "ok", "message": f"Queued kick for {target}"}
     raise HTTPException(status_code=400, detail="INVALID REVIEW ACTION")
 
@@ -1682,7 +1714,7 @@ def api_admin_action(payload: AdminActionPayload, x_admin_secret: str = Header(d
         t = payload.target.lstrip("@").strip()
         if not t:
             raise HTTPException(status_code=400, detail="TARGET USERNAME REQUIRED")
-        enqueue_dashboard_action({"type": "kick", "targets": [t], "reason": "manual", "announce_on_success": False})
+        enqueue_dashboard_action({"type": "kick", "targets": [t], "reason": "manual", "announce_on_success": True})
         return {"status": "ok", "message": f"Queued kick for {t}"}
     if payload.type == "announce":
         if not payload.message.strip():
@@ -1723,6 +1755,14 @@ def api_admin_reset_limits(payload: ResetLimitsPayload, x_admin_secret: str = He
     if payload.kind in ("links", "all"):
         with spam_lock:
             (pending_auto_kicks.clear() if target_all else pending_auto_kicks.discard(key))
+    if payload.kind in ("lang", "all"):
+        with lang_lock:
+            if target_all:
+                user_lang_warn_ts_hist.clear()
+                pending_lang_kicks.clear()
+            else:
+                user_lang_warn_ts_hist.pop(key, None)
+                pending_lang_kicks.discard(key)
     for cache, lock, kinds in ((ai_usage_cache, ai_usage_lock, ("ai", "both", "all")), (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")), (report_usage_cache, report_usage_lock, ("report", "all"))):
         if payload.kind in kinds:
             with lock:
@@ -1754,6 +1794,9 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
             _queue_weekly_top10_announcement(snap)
     with spam_lock:
         pending_auto_kicks.clear()
+    with lang_lock:
+        user_lang_warn_ts_hist.clear()
+        pending_lang_kicks.clear()
     return {"status": "ok", "message": "Weekly tallies zeroed"}
 
 
@@ -1915,22 +1958,23 @@ def handle_event(event: ChatEvent, x_bot_secret: str = Header(default="")):
     buffer_activity(event.sender)
     chat_history.append(f"{event.sender}: {event.text}")
     link_warn, link_action = handle_link_moderation(event.sender, event.text, event.has_link_card)
+    lang_warn, lang_action = handle_language_moderation(event.sender, event.text)
     spam_warn = track_and_warn_message_spam(event.sender, event.text)
-    sched = link_action or ({"type": "sync_members"} if should_trigger_daily_member_sync() else pop_dashboard_action())
+    sched = link_action or lang_action or ({"type": "sync_members"} if should_trigger_daily_member_sync() else pop_dashboard_action())
     if not event.is_trigger:
-        parts = [p for p in (link_warn, spam_warn) if p]
+        parts = [p for p in (link_warn, lang_warn, spam_warn) if p]
         paginated = paginate_reply("\n".join(parts), use_prefix=False) if parts else []
-        return {"reply": paginated[0] if paginated else None, "replies": paginated, "action": sched, "status": "link_mod" if (link_warn or link_action) else ("spam" if spam_warn else "logged")}
+        return {"reply": paginated[0] if paginated else None, "replies": paginated, "action": sched, "status": "link_mod" if (link_warn or link_action) else ("lang_mod" if (lang_warn or lang_action) else ("spam" if spam_warn else "logged"))}
     if is_on_cooldown(event.text):
         return {"reply": None, "replies": [], "action": sched, "status": "cooldown"}
     raw_reply, action = process_command(event.sender, event.text)
     final_action = action or sched
     cmd_body = event.text[len(PREFIX):].strip().split(" ", 1)[0].lower() if event.text.startswith(PREFIX) else ""
     is_ai = bool(raw_reply and ((not event.text.startswith(PREFIX) and any(f"@{a}" in event.text.lower() for a in BOT_ALIASES)) or cmd_body in ("ai", "xai", "roast", "rizz", *BOT_ALIASES)))
-    combined = "\n".join(p for p in (link_warn, spam_warn, raw_reply) if p)
+    combined = "\n".join(p for p in (link_warn, lang_warn, spam_warn, raw_reply) if p)
     if not combined and not final_action:
         return {"reply": None, "replies": [], "action": None, "status": "ignored"}
-    paginated = paginate_reply(combined, use_prefix=is_ai and not spam_warn and not link_warn) if combined else []
+    paginated = paginate_reply(combined, use_prefix=is_ai and not spam_warn and not link_warn and not lang_warn) if combined else []
     if combined:
         chat_history.append(f"{BOT_NAME}: {combined}")
     return {"reply": paginated[0] if paginated else None, "replies": paginated, "action": final_action, "status": "ok"}
