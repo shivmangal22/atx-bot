@@ -623,13 +623,18 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
 
     # Step 2: Romanized Indic / code-mixed check (lipi-lid)
     lipi_hit, lipi_conf, lipi_lang, lipi_cm = _check_lipi_romanized(cleaned, len(words))
+    lipi_is_confident_en = (
+        lipi_lang in ("en", "eng", "english") and lipi_conf >= 0.80 and not lipi_cm
+    )
 
-    # Step 3: Restricted lingua-py fallback on shorter multi-word messages
+    # Step 3: Restricted lingua-py fallback on shorter multi-word messages (mentions stripped)
+    lingua_text = re.sub(r"@\S+", "", cleaned).strip()
+    lingua_words = [w for w in lingua_text.split() if w.strip(".,!?\"'()[]{}:;@")]
     lingua_top, lingua_conf, lingua_en_conf = "none", 0.0, 0.0
     lingua_hit = False
-    if _LINGUA is not None and len(words) >= 3 and len(cleaned) >= 15:
+    if _LINGUA is not None and len(lingua_words) >= 3 and len(lingua_text) >= 15:
         try:
-            scores = _LINGUA.compute_language_confidence_values(cleaned)
+            scores = _LINGUA.compute_language_confidence_values(lingua_text)
             if scores:
                 top_lang, lingua_conf = scores[0].language, float(scores[0].value)
                 lingua_top = getattr(top_lang, "name", str(top_lang))
@@ -647,7 +652,7 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
     flagged = False
     if lipi_hit:
         flagged, decision = True, "FLAG(lipi)"
-    elif lingua_hit:
+    elif lingua_hit and not lipi_is_confident_en:
         flagged, decision = True, "FLAG(lingua)"
     elif roman_hit:
         flagged, decision = True, "FLAG(roman_list)"
