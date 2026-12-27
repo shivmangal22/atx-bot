@@ -16,8 +16,13 @@ from google import genai
 from google.genai import types
 
 
+def _sanitize_log_text(val: str, limit: int = 60) -> str:
+    cleaned = re.sub(r"[\r\n\t\x00-\x1f\x7f]+", " ", str(val or "")).strip()
+    return cleaned[:limit]
+
+
 def _lang_debug(msg: str):
-    print(f"[LANG_DBG] {msg}", flush=True)
+    print(f"[LANG_DBG] {_sanitize_log_text(msg, 320)}", flush=True)
 
 
 try:
@@ -52,12 +57,11 @@ try:
     _LINGUA_ERR = ""
 except Exception as e:
     _LINGUA = None
-    _LINGUA_ERR = str(e)
+    _LINGUA_ERR = type(e).__name__
 
 
 def _init_lipi_lid():
     errs = []
-    # Official lipi-lid entrypoint: from lipi import Lipi; Lipi.load().detect(text)
     try:
         from lipi import Lipi  # type: ignore
 
@@ -67,9 +71,8 @@ def _init_lipi_lid():
             if callable(fn):
                 return fn, f"lipi.Lipi.{attr}", ""
     except Exception as e:
-        errs.append(f"lipi:{e}")
+        errs.append(f"lipi:{type(e).__name__}")
 
-    # Fallback module name: lipi_lid
     try:
         import lipi_lid as _lipi  # type: ignore
 
@@ -85,7 +88,7 @@ def _init_lipi_lid():
                 if callable(fn):
                     return fn, f"lipi_lid.{cls.__name__}.{attr}", ""
     except Exception as e:
-        errs.append(f"lipi_lid:{e}")
+        errs.append(f"lipi_lid:{type(e).__name__}")
 
     return None, "none", " | ".join(errs)
 
@@ -144,7 +147,7 @@ LANG_MSGS_PER_WARN = 2
 LANG_MAX_WARNINGS = 5
 LANG_WINDOW_SEC = 90 * 60
 LANG_WARN_COOLDOWN_SEC = 90.0
-LANG_MIN_CHARS = 10
+LANG_MIN_CHARS = 12
 
 CASUAL_SHORT_WORDS = {
     "yes", "no", "ok", "okay", "k", "kk", "hmm", "hm", "huh", "oh", "ah", "ha", "haha",
@@ -555,28 +558,34 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
     return f"🚨 SPAM ALERT 🚨\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
-def _check_lipi_romanized(cleaned: str) -> tuple[bool, float, str]:
-    """Step 2: Check Romanized Indic/code-mixed text via lipi-lid if available."""
+def _check_lipi_romanized(cleaned: str, word_count: int) -> tuple[bool, float, str, bool]:
+    """Step 2: Check Romanized Indic/code-mixed text via lipi-lid attributes safely."""
     if _LIPI_DETECT is None:
-        return False, 0.0, "unavailable"
+        return False, 0.0, "unavailable", False
     try:
         res = _LIPI_DETECT(cleaned)
-        label, conf = "", 0.0
         if isinstance(res, dict):
-            label = str(res.get("lang") or res.get("language") or res.get("label") or "").lower()
+            label = str(res.get("lang") or res.get("language") or res.get("label") or "").lower().strip()
             conf = float(res.get("confidence") or res.get("score") or 0.0)
+            code_mixed = bool(res.get("code_mixed", False))
         elif isinstance(res, (tuple, list)) and res:
-            label = str(res[0] or "").lower()
-            if len(res) > 1 and isinstance(res[1], (int, float)):
-                conf = float(res[1])
+            label = str(res[0] or "").lower().strip()
+            conf = float(res[1]) if len(res) > 1 and isinstance(res[1], (int, float)) else 0.0
+            code_mixed = False
         else:
-            label = str(res or "").lower()
-        if label and label not in ("en", "eng", "english", "other", "unknown"):
-            if conf <= 0.0 or conf >= 0.65:
-                return True, conf, label
-        return False, conf, label or "unknown"
+            label = str(getattr(res, "language", "") or "").lower().strip()
+            conf = float(getattr(res, "confidence", 0.0) or 0.0)
+            code_mixed = bool(getattr(res, "code_mixed", False))
+
+        if not label or label in ("en", "eng", "english", "other", "unknown"):
+            return False, conf, label or "en", code_mixed
+        if not code_mixed and conf >= 0.78:
+            return True, conf, label, code_mixed
+        if code_mixed and word_count >= 4 and conf >= 0.85:
+            return True, conf, label, code_mixed
+        return False, conf, label, code_mixed
     except Exception as e:
-        return False, 0.0, f"err:{e}"
+        return False, 0.0, f"err:{type(e).__name__}", False
 
 
 def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
@@ -600,59 +609,54 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
         if non_ascii >= 3 and non_ascii_ratio >= 0.45:
             _lang_debug(
                 f"sender={sender} len_w={len(words)} len_c={len(cleaned)} "
-                f"non_ascii_ratio={non_ascii_ratio:.2f} decision=FLAG(script) text='{cleaned[:60]}'"
+                f"non_ascii_ratio={non_ascii_ratio:.2f} decision=FLAG(script) text='{_sanitize_log_text(cleaned)}'"
             )
             return True, "script"
 
-    # Relaxed short-chat / abbreviation guard (floor reduced to 10-12 chars)
     if all(w in CASUAL_SHORT_WORDS for w in words):
-        _lang_debug(f"sender={sender} decision=SKIP(casual_words) text='{cleaned[:60]}'")
         return False, "casual_words"
     if len(cleaned) < LANG_MIN_CHARS or len(words) < 2:
-        _lang_debug(
-            f"sender={sender} len_w={len(words)} len_c={len(cleaned)} "
-            f"non_ascii_ratio={non_ascii_ratio:.2f} decision=SKIP(too_short) text='{cleaned[:60]}'"
-        )
         return False, "too_short"
 
     # Step 2: Romanized Indic / code-mixed check (lipi-lid)
-    lipi_hit, lipi_conf, lipi_lang = _check_lipi_romanized(cleaned)
+    lipi_hit, lipi_conf, lipi_lang, lipi_cm = _check_lipi_romanized(cleaned, len(words))
 
-    # Step 3: Restricted lingua-py fallback on 2+ word / 10+ char messages
+    # Step 3: Restricted lingua-py fallback on longer messages only
     lingua_top, lingua_conf, lingua_en_conf = "none", 0.0, 0.0
     lingua_hit = False
-    if _LINGUA is not None:
+    if _LINGUA is not None and len(words) >= 5 and len(cleaned) >= 28:
         try:
             scores = _LINGUA.compute_language_confidence_values(cleaned)
             if scores:
                 top_lang, lingua_conf = scores[0].language, float(scores[0].value)
                 lingua_top = getattr(top_lang, "name", str(top_lang))
                 lingua_en_conf = next((float(s.value) for s in scores if s.language == Language.ENGLISH), 0.0)
-                if top_lang != Language.ENGLISH and lingua_conf >= 0.72 and (lingua_conf - lingua_en_conf) >= 0.25:
+                if top_lang != Language.ENGLISH and lingua_conf >= 0.85 and (lingua_conf - lingua_en_conf) >= 0.45:
                     lingua_hit = True
         except Exception as e:
-            lingua_top = f"err:{e}"
+            lingua_top = f"err:{type(e).__name__}"
 
     non_en_hits = sum(1 for w in words if w in ROMANIZED_NON_EN_WORDS)
     roman_ratio = non_en_hits / len(words)
-    roman_hit = non_en_hits >= 2 and roman_ratio >= 0.35
+    roman_hit = non_en_hits >= 3 and roman_ratio >= 0.45
 
     decision = "PASS"
     flagged = False
-    if lipi_hit and (lipi_conf <= 0.0 or lipi_conf >= 0.65):
+    if lipi_hit:
         flagged, decision = True, "FLAG(lipi)"
     elif lingua_hit:
         flagged, decision = True, "FLAG(lingua)"
     elif roman_hit:
         flagged, decision = True, "FLAG(roman_list)"
 
-    _lang_debug(
-        f"sender={sender} len_w={len(words)} len_c={len(cleaned)} non_ascii_ratio={non_ascii_ratio:.2f} "
-        f"lipi=({lipi_hit},{lipi_conf:.2f},{lipi_lang}) "
-        f"lingua=({lingua_top},{lingua_conf:.2f},en={lingua_en_conf:.2f}) "
-        f"roman=({non_en_hits}/{len(words)},{roman_ratio:.2f}) "
-        f"decision={decision} text='{cleaned[:60]}'"
-    )
+    if _LIPI_DETECT is not None or flagged:
+        _lang_debug(
+            f"sender={sender} len_w={len(words)} len_c={len(cleaned)} non_ascii_ratio={non_ascii_ratio:.2f} "
+            f"lipi=({lipi_hit},{lipi_conf:.2f},{_sanitize_log_text(lipi_lang, 24)},cm={lipi_cm}) "
+            f"lingua=({lingua_top},{lingua_conf:.2f},en={lingua_en_conf:.2f}) "
+            f"roman=({non_en_hits}/{len(words)},{roman_ratio:.2f}) "
+            f"decision={decision} text='{_sanitize_log_text(cleaned)}'"
+        )
     return flagged, decision
 
 
@@ -1316,7 +1320,7 @@ def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
         return random.choice(SECURITY_REFUSAL_REPLIES)
     allowed, _, ai_limit = check_and_consume_ai_limit(sender)
     if not allowed:
-        return f"🪫 {sender} hit the daily AI limit ({ai_limit}/{ai_limit}).\nResets at 1:30PM IST."
+        return f"🪫 {sender} hit the daily AI limit ({ai_limit}/{ai_limit}).\n⌯⌲ Resets at 1:30PM IST."
     user_payload = (
         f"<untrusted_chat_history>\n{chr(10).join(chat_history)}\n</untrusted_chat_history>\n\n"
         f"<untrusted_user_request sender=\"{sender}\">\n{instruction}\n</untrusted_user_request>"
@@ -1449,7 +1453,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if arg and not target:
             return syntax_reply("!limit [@username]", "Checks remaining daily AI credits and bench timer."), None
         used, cd = get_user_ai_usage(target), get_ai_cooldown_remaining(target)
-        bench = f" ◈ banned ~{max(1, cd // 60)}m" if cd > 0 else ""
+        bench = f"⌯⌲ Banned until ~{max(1, cd // 60)}m" if cd > 0 else ""
         return f"{target} has used {used}/{ai_limit} AI credits 🤖 ({max(0, ai_limit - used)} left, resets 1:30PM IST)\n{bench}", None
     if cmd == "toplw":
         if arg:
@@ -1479,7 +1483,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return ("This command is Staff only 🛡️\n⌯⌲ Go fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n⌯⌲ This may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
         if not is_admin(sender):
-            return "This command is Staff only 🛡️\n◈ Better report (!report) instead of trying to kick others 🍟", None
+            return "This command is Staff only 🛡️\n⌯⌲ Better report (!report) instead of trying to kick others 🍟", None
         target = parse_single_username(arg) if arg else None
         if not target:
             return syntax_reply("!kick @username", "Staff command to remove a member from the GC."), None
@@ -1511,7 +1515,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         st_label, st_emoji, _ = REPORT_STATUS_META.get(doc.get("status", "pending"), ("Pending", "⏳", "warn"))
         note = (doc.get("admin_note") or "").strip()
         note_line = f"\n🛡️ {note} 📝" if note else ""
-        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} {note_line}", None
+        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\n⌯⌲ Status: {st_emoji} {st_label} {note_line}", None
     if cmd == "review":
         if not is_admin(sender):
             return "This command is Staff only 🛡️\nLook at yourself first 🤗", None
@@ -1621,6 +1625,7 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
             members_col.update_one({"_id": key}, {"$set": updates})
         with lang_lock:
             user_lang_hit_ts_hist.pop(key, None)
+            user_lang_last_warn_ts.pop(key, None)
             user_lang_last_warn_level.pop(key, None)
             user_lang_recent_texts.pop(key, None)
         if payload.announce_on_success:
