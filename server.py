@@ -349,6 +349,7 @@ reports_col = db["reports"] if db is not None else None
 ai_reviews_col = db["ai_reviews"] if db is not None else None
 profiles_col = db["profiles"] if db is not None else None
 daily_stats_col = db["daily_stats"] if db is not None else None
+presets_col = db["game_presets"] if db is not None else None
 
 DEFAULT_ADMINS = ["Accelerate", "ATXBot", "Chama9", "Minioz", "Malloc"]
 
@@ -391,11 +392,126 @@ CONFIG_CACHE_TTL_SEC = 20.0
 _config_cache_lock = threading.Lock()
 _config_cache: tuple[float, dict] | None = None
 
+_preset_cache_lock = threading.Lock()
+_preset_cache: tuple[float, dict[str, dict]] | None = None
+
+_hourly_announce_lock = threading.Lock()
+_hourly_announced_slot: str = ""
+
 
 def invalidate_config_cache():
     global _config_cache
     with _config_cache_lock:
         _config_cache = None
+
+
+def get_game_preset(game_name: str, force_refresh: bool = False) -> dict | None:
+    global _preset_cache
+    key = (game_name or "").lower().strip()
+    if not key or presets_col is None:
+        return None
+    now = time.time()
+    with _preset_cache_lock:
+        if force_refresh or not _preset_cache or (now - _preset_cache[0]) > 60.0:
+            try:
+                docs = {d["_id"]: d for d in presets_col.find({})}
+                _preset_cache = (now, docs)
+            except Exception as e:
+                print("Preset cache load error:", e)
+                return _preset_cache[1].get(key) if _preset_cache else None
+        return _preset_cache[1].get(key)
+
+
+def _ist_seconds_to_next_hour(now_ist: datetime | None = None) -> tuple[str, int]:
+    now = now_ist or datetime.now(IST)
+    next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    secs_left = max(0, int((next_hour - now).total_seconds()))
+    slot_key = next_hour.strftime("%Y-%m-%d_%H")
+    return slot_key, secs_left
+
+
+def is_admin_command_paused(now_ist: datetime | None = None) -> bool:
+    _, secs_left = _ist_seconds_to_next_hour(now_ist)
+    return secs_left <= 120  # 2m 00s before :00 IST
+
+
+def is_user_command_paused(now_ist: datetime | None = None) -> bool:
+    _, secs_left = _ist_seconds_to_next_hour(now_ist)
+    return secs_left <= 30  # 30s before :00 IST
+
+
+def _pick_daily_hourly_preset(cfg: dict) -> dict | None:
+    if presets_col is None:
+        return None
+    day_key = datetime.now(IST).strftime("%Y-%m-%d")
+    override = (cfg.get("hourly_game_override") or "").strip()
+    if override:
+        doc = get_game_preset(override)
+        if doc:
+            return doc
+    if cfg.get("hourly_game_day_key") == day_key and cfg.get("hourly_game_today"):
+        doc = get_game_preset(cfg["hourly_game_today"])
+        if doc:
+            return doc
+    pool = list(presets_col.find({"hourly_enabled": True}))
+    if not pool:
+        return None
+    rng = random.Random(f"atx-hourly-{day_key}")
+    chosen = rng.choice(pool)
+    if config_col is not None:
+        config_col.update_one(
+            {"_id": "bot_config"},
+            {"$set": {"hourly_game_day_key": day_key, "hourly_game_today": chosen["_id"]}},
+            upsert=True,
+        )
+        invalidate_config_cache()
+    return chosen
+
+
+def maybe_schedule_hourly_game():
+    global _hourly_announced_slot
+    cfg = get_config()
+    if not cfg.get("hourly_game_enabled", True):
+        return
+    now_ist = datetime.now(IST)
+    slot_key, secs_left = _ist_seconds_to_next_hour(now_ist)
+    preset = _pick_daily_hourly_preset(cfg)
+    if not preset:
+        return
+
+    if 0 < secs_left <= 10:
+        with _hourly_announce_lock:
+            if _hourly_announced_slot != slot_key:
+                _hourly_announced_slot = slot_key
+                msg = (
+                    f"⏰ Hourly Game: {preset['name']}\n⌯⌲Creating in 10s..."
+                )
+                with action_queue_lock:
+                    dashboard_action_queue.appendleft({"type": "announce", "messages": [msg]})
+
+    if now_ist.minute == 0 and now_ist.second <= 25:
+        hour_id = now_ist.strftime("%Y-%m-%d_%H")
+        if cfg.get("hourly_last_slot_key") != hour_id and config_col is not None:
+            res = config_col.update_one(
+                {"_id": "bot_config", "hourly_last_slot_key": {"$ne": hour_id}},
+                {"$set": {"hourly_last_slot_key": hour_id}},
+            )
+            if res.modified_count:
+                invalidate_config_cache()
+                action = {
+                    "type": "create_game",
+                    "game": preset["name"],
+                    "players": int(preset.get("default_players", 2)),
+                    "players_label": preset.get("players_label", "Players"),
+                    "mode_label": preset.get("mode_label", "Game Mode"),
+                    "mode": "Live",
+                    "options": preset.get("extra_options") or [],
+                    "count": 1,
+                    "resign_after": bool(preset.get("has_resign", True)),
+                    "source": "hourly",
+                }
+                with action_queue_lock:
+                    dashboard_action_queue.appendleft(action)
 
 
 def is_ignored_sender(sender: str) -> bool:
@@ -562,7 +678,6 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
 
 
 def _check_lipi_romanized(cleaned: str, word_count: int) -> tuple[bool, float, str, bool]:
-    """Step 2: Check Romanized Indic/code-mixed text via lipi-lid attributes safely."""
     if _LIPI_DETECT is None:
         return False, 0.0, "unavailable", False
     try:
@@ -599,7 +714,6 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
     if not words:
         return False, "skip_empty"
 
-    # Step 1: Non-Latin scripts first (Devanagari, Telugu, Tamil, Arabic, CJK, etc.)
     letters_only = re.sub(
         r"[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0980-\u09FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0C00-\u0C7F\u0E00-\u0E7F]+",
         "",
@@ -621,13 +735,11 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
     if len(cleaned) < LANG_MIN_CHARS or len(words) < 2:
         return False, "too_short"
 
-    # Step 2: Romanized Indic / code-mixed check (lipi-lid)
     lipi_hit, lipi_conf, lipi_lang, lipi_cm = _check_lipi_romanized(cleaned, len(words))
     lipi_is_confident_en = (
         lipi_lang in ("en", "eng", "english") and lipi_conf >= 0.80 and not lipi_cm
     )
 
-    # Step 3: Restricted lingua-py fallback on shorter multi-word messages (mentions stripped)
     lingua_text = re.sub(r"@\S+", "", cleaned).strip()
     lingua_words = [w for w in lingua_text.split() if w.strip(".,!?\"'()[]{}:;@")]
     lingua_top, lingua_conf, lingua_en_conf = "none", 0.0, 0.0
@@ -741,7 +853,7 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
             user_lang_last_warn_level[key] = warn_level
         _lang_debug(f"mod sender={sender} action=WARN#{warn_level}")
         return (
-            f"@{sender} warning #{warn_level}\n⌯⌲ 𝗨𝘀𝗲 𝗲𝗻𝗴𝗹𝗶𝘀𝗵 𝗼𝗻𝗹𝘆 𝗶𝗻 𝘁𝗵𝗲 𝗚𝗖 𝗮𝗻𝗱 𝗲𝗻𝗷𝗼𝘆 𝘁𝗵𝗲 𝗩𝗶𝗯𝗲𝘀 ✨😼",
+            f"@{sender} 🤗 warning #{warn_level}\n\n⌯⌲ 𝗨𝘀𝗲 𝗲𝗻𝗴𝗹𝗶𝘀𝗵 𝗼𝗻𝗹𝘆 𝗶𝗻 𝘁𝗵𝗲 𝗚𝗖 𝗮𝗻𝗱 𝗲𝗻𝗷𝗼𝘆 𝘁𝗵𝗲 𝗩𝗶𝗯𝗲𝘀 ✨😼",
             None,
         )
     return None, None
@@ -781,7 +893,7 @@ def handle_link_moderation(sender: str, text: str, has_link_card: bool) -> tuple
             "announce_on_success": True,
         }
     return (
-        f"@{sender} warning #{new_warns}\n⌯⌲ 𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
+        f"@{sender} 😠 warning #{new_warns}\n\n⌯⌲ 𝗟𝗶𝗻𝗸𝘀 𝗮𝗻𝗱 𝗚𝗮𝗺𝗲/𝗚𝗿𝗼𝘂𝗽 𝗶𝗻𝘃𝗶𝘁𝗲𝘀 𝗮𝗿𝗲 𝗻𝗼𝘁 𝗮𝗹𝗹𝗼𝘄𝗲𝗱 🚫",
         None,
     )
 
@@ -823,6 +935,9 @@ def get_pending_actions_summary() -> list[str]:
 def infer_min_players(game_name: str, explicit_players: int | None = None) -> int:
     if explicit_players is not None and explicit_players >= 2:
         return explicit_players
+    preset = get_game_preset(game_name)
+    if preset and int(preset.get("default_players", 0)) >= 2:
+        return int(preset["default_players"])
     low = game_name.lower().strip()
     for k, v in GAME_MIN_PLAYERS_DEFAULTS.items():
         if k.lower() in low:
@@ -1097,6 +1212,8 @@ def ensure_db_initialized_and_check_reset(allow_announce: bool = True):
             "daily_ai_limit": DEFAULT_DAILY_AI_LIMIT, "daily_quest_user_limit": DEFAULT_DAILY_QUEST_USER_LIMIT,
             "quest_global_cooldown_sec": DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC, "daily_report_user_limit": DEFAULT_DAILY_REPORT_USER_LIMIT,
             "report_seq": 0, "maintenance_mode": False,
+            "hourly_game_enabled": True, "hourly_game_override": None,
+            "hourly_game_day_key": "", "hourly_game_today": None, "hourly_last_slot_key": "",
         })
         return
     with reset_cycle_lock:
@@ -1214,7 +1331,8 @@ def get_config(force_refresh: bool = False) -> dict:
         "admins": DEFAULT_ADMINS, "whitelist": DEFAULT_ADMINS, "daily_quest": None, "last_week_top10": None,
         "daily_ai_limit": DEFAULT_DAILY_AI_LIMIT, "daily_quest_user_limit": DEFAULT_DAILY_QUEST_USER_LIMIT,
         "quest_global_cooldown_sec": DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC, "daily_report_user_limit": DEFAULT_DAILY_REPORT_USER_LIMIT,
-        "maintenance_mode": False,
+        "maintenance_mode": False, "hourly_game_enabled": True, "hourly_game_override": None,
+        "hourly_game_day_key": "", "hourly_game_today": None, "hourly_last_slot_key": "",
     }
     now = time.time()
     if not force_refresh:
@@ -1255,7 +1373,7 @@ def _deterministic_theme_score(username: str, p: dict) -> str:
     txt = (
         f"🪞 @{username} theme {score}/10 — "
         f"{'banner art pops' if has_banner else 'clean dark backdrop'}, "
-        f"{bubble_note} with {bio_note}, and PFP framing reads sharp. "
+        f"{bubble_note} with {bio_note}, and pfp framing reads sharp. "
         f"Run !theme anytime."
     )
     return txt[:240]
@@ -1315,6 +1433,8 @@ class LinkWarnPayload(BaseModel):
     username: str; action: str = "reset"; warnings: int = 0
 class QuestPayload(BaseModel):
     op: str = "set"; game: str = ""; num_games: int = 2; min_players: int | None = None; in_gc: bool = True
+class HourlyGamePayload(BaseModel):
+    enabled: bool = True; override_game: str = ""; clear_override: bool = False
 class SettingsPayload(BaseModel):
     daily_ai_limit: int = DEFAULT_DAILY_AI_LIMIT; daily_quest_user_limit: int = DEFAULT_DAILY_QUEST_USER_LIMIT
     quest_global_cooldown_sec: float = DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC; daily_report_user_limit: int = DEFAULT_DAILY_REPORT_USER_LIMIT
@@ -1417,7 +1537,10 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     global last_quest_run_ts
     lower, cfg = text.lower(), get_config()
     ai_limit, q_limit, q_cooldown, r_limit, maintenance = get_runtime_limits(cfg)
+
     if any(f"@{a}" in lower for a in BOT_ALIASES) and not text.startswith(PREFIX):
+        if is_user_command_paused():
+            return None, None
         return ("🧰 Bot is in maintenance mode; try again later.", None) if (maintenance and not is_admin(sender)) else (ask_gemini(sender, f"Reply directly to {sender}: '{text}'"), None)
     if not text.startswith(PREFIX):
         return None, None
@@ -1426,6 +1549,8 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     cmd, arg = parts[0].lower(), (parts[1].strip() if len(parts) > 1 else "")
 
     if cmd == "theme":
+        if is_user_command_paused():
+            return None, None
         if arg:
             return syntax_reply("!theme", "Tries to review your theme (2 scans / 6h)."), None
         ok, used_6h, rem = get_rate_profile_quota_status(sender)
@@ -1448,6 +1573,12 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return f"🪪 {target} added in staff list.", None
     if maintenance and not is_admin(sender):
         return "🧰 Maintenance mode active—public commands paused.", None
+    if cmd in ("sync", "kick"):
+        if is_admin_command_paused():
+            return None, None
+    elif is_user_command_paused():
+        return None, None
+
     if cmd == "setqt":
         if not is_admin(sender):
             return None, None
@@ -1475,7 +1606,23 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {title} x{cnt} 🎯 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n⌯⌲ 𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        preset = get_game_preset(q["game"]) or {}
+        has_resign = bool(preset.get("has_resign", True))
+        return (
+            f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {title} x{cnt} 🎯 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡 😌\n⌯⌲ 𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.",
+            {
+                "type": "create_game",
+                "game": q["game"],
+                "players": players,
+                "players_label": preset.get("players_label", "Players"),
+                "mode_label": preset.get("mode_label", "Game Mode"),
+                "mode": "Live",
+                "options": preset.get("extra_options") or [],
+                "count": cnt,
+                "resign_after": has_resign,
+                "source": "quest",
+            },
+        )
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1506,7 +1653,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"📈{doc['username']}{exited}'s stats (weekly + lifetime)💎\n⌯⌲ Messages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
+        return f"📈{doc['username']}{exited}'s stats (weekly + lifetime)💎\n⌯⌲ This week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n⌯⌲ Go fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n⌯⌲ This may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
@@ -1552,7 +1699,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd in ("help", "h"):
-        return "Commands: !ai, !stats, !theme, !dq (!hiq/!helpquest), !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !lbs (!leaderboard), !help (!h)\n\n💎 Staff: !review, !setqt, !sync, !kick", None
+        return "Commands: !ai, !stats, !theme, !dq (!hiq / !helpquest), !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !lbs (!leaderboard), !help (!h)\n\n💎 Staff: !review, !setqt, !sync, !kick", None
     if cmd in ("ai", "xai"):
         return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else syntax_reply(f"!{cmd} <question>", "Asks ATXBot a direct AI question (AI credit limit resets 1:30PM IST)."), None
     if cmd == "roast":
@@ -1619,11 +1766,13 @@ def admin_dashboard_ui():
 @app.get("/health")
 def health():
     tracked = members_col.count_documents({"in_gc": {"$ne": False}}) if members_col is not None else 0
+    presets_cnt = presets_col.count_documents({}) if presets_col is not None else 0
     return {
         "status": "online",
         "bot": BOT_NAME,
         "mongo_connected": members_col is not None,
         "tracked_members_in_gc": tracked,
+        "game_presets_count": presets_cnt,
         "buffered_users": len(pending_updates),
         "lipi_ready": _LIPI_DETECT is not None,
         "lingua_ready": _LINGUA is not None,
@@ -1663,7 +1812,7 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
             elif payload.reason == "lang_spam":
                 msg = f"⌯⌲ {username} has been kicked from the GC for repeated using other language 💀"
             else:
-                msg = f"⌯⌲ {username} has been removed from the GC 🫡"
+                msg = f"⌯⌲ {username} has been removed from the GC ✅"
             enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
         return {"status": "kicked", "username": username}
 
@@ -1682,7 +1831,7 @@ def rate_profile_result(payload: ProfileRatingPayload, x_bot_secret: str = Heade
     if not username:
         raise HTTPException(status_code=400, detail="USERNAME REQUIRED")
     if payload.status == "missed_avatar":
-        excuse = f"📡 Missed @{username}'s profile in the scroll—pause the chat a bit and run !theme again."
+        excuse = f"📡 Missed @{username}'s profile in the scroll—pause the chat a bit and try !theme again."
         enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(excuse, use_prefix=False)})
         return {"status": "missed_avatar", "review": excuse}
     now_ts = time.time()
@@ -1749,6 +1898,10 @@ def api_admin_desk(x_admin_secret: str = Header(default="")):
                 "link_warnings": int(m.get("link_warnings", 0)),
             })
     now = time.time()
+    hourly_pool = []
+    if presets_col is not None:
+        hourly_pool = [d.get("name", d["_id"]) for d in presets_col.find({"hourly_enabled": True}, {"name": 1})]
+    active_hourly = _pick_daily_hourly_preset(cfg)
     return {
         "bot": BOT_NAME, "is_admin": True,
         "active_host": active_host["device_id"],
@@ -1758,11 +1911,33 @@ def api_admin_desk(x_admin_secret: str = Header(default="")):
         "daily_ai_limit": ai_lim, "daily_quest_user_limit": q_lim,
         "quest_global_cooldown_sec": q_cd, "daily_report_user_limit": r_lim,
         "report_counts": get_report_counts(), "maintenance_mode": maint,
+        "hourly_game_enabled": bool(cfg.get("hourly_game_enabled", True)),
+        "hourly_game_override": cfg.get("hourly_game_override") or "",
+        "hourly_game_today": active_hourly.get("name") if active_hourly else "",
+        "hourly_pool": sorted(hourly_pool),
         "last_member_sync_ts": cfg.get("last_member_sync_ts", 0.0),
         "last_member_sync_stats": cfg.get("last_member_sync_stats", {}),
         "pending_actions": get_pending_actions_summary(),
         "daily_7d": get_daily_series_7d(), "members": members, "buffered_updates": len(pending_updates),
     }
+
+
+@app.post("/api/admin/hourly_game")
+def api_admin_hourly_game(payload: HourlyGamePayload, x_admin_secret: str = Header(default="")):
+    verify_admin_token(x_admin_secret)
+    if config_col is None:
+        raise HTTPException(status_code=503, detail="MONGODB NOT CONNECTED")
+    updates = {"hourly_game_enabled": bool(payload.enabled)}
+    if payload.clear_override:
+        updates["hourly_game_override"] = None
+    elif payload.override_game.strip():
+        preset = get_game_preset(payload.override_game.strip(), force_refresh=True)
+        if not preset:
+            raise HTTPException(status_code=404, detail="GAME PRESET NOT FOUND")
+        updates["hourly_game_override"] = preset["_id"]
+    config_col.update_one({"_id": "bot_config"}, {"$set": updates}, upsert=True)
+    invalidate_config_cache()
+    return {"status": "ok", "message": "Hourly game settings updated"}
 
 
 @app.post("/api/admin/link_warnings")
@@ -2150,6 +2325,7 @@ def poll_actions(device_id: str = "", x_bot_secret: str = Header(default="")):
     if device_id:
         active_host["device_id"], active_host["last_seen"] = device_id, time.time()
     ensure_db_initialized_and_check_reset(allow_announce=True)
+    maybe_schedule_hourly_game()
     return {"action": pop_dashboard_action()}
 
 
@@ -2199,7 +2375,8 @@ def handle_event(event: ChatEvent, x_bot_secret: str = Header(default="")):
     link_warn, link_action = handle_link_moderation(event.sender, event.text, event.has_link_card)
     lang_warn, lang_action = handle_language_moderation(event.sender, event.text)
     spam_warn = track_and_warn_message_spam(event.sender, event.text)
-    sched = link_action or lang_action or ({"type": "sync_members"} if should_trigger_daily_member_sync() else pop_dashboard_action())
+    maybe_schedule_hourly_game()
+    sched = link_action or lang_action or ({"type": "sync_members"} if (not is_admin_command_paused() and should_trigger_daily_member_sync()) else pop_dashboard_action())
     if not event.is_trigger:
         parts = [p for p in (link_warn, lang_warn, spam_warn) if p]
         paginated = paginate_reply("\n".join(parts), use_prefix=False) if parts else []
