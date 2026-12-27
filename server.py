@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import os
 import random
 import re
@@ -147,7 +148,8 @@ LANG_MSGS_PER_WARN = 2
 LANG_MAX_WARNINGS = 5
 LANG_WINDOW_SEC = 90 * 60
 LANG_WARN_COOLDOWN_SEC = 90.0
-LANG_MIN_CHARS = 12
+LANG_MIN_CHARS = 10
+LANG_DEDUPE_TTL_SEC = 6.0
 
 CASUAL_SHORT_WORDS = {
     "yes", "no", "ok", "okay", "k", "kk", "hmm", "hm", "huh", "oh", "ah", "ha", "haha",
@@ -370,6 +372,7 @@ user_lang_hit_ts_hist: dict[str, list[float]] = {}
 user_lang_last_warn_ts: dict[str, float] = {}
 user_lang_last_warn_level: dict[str, int] = {}
 user_lang_recent_texts: dict[str, deque] = {}
+user_lang_seen_hashes: dict[str, tuple[str, float]] = {}
 pending_lang_kicks: set[str] = set()
 
 rate_profile_lock = threading.Lock()
@@ -606,7 +609,7 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
     if letters_only:
         non_ascii = sum(1 for ch in letters_only if ord(ch) > 127)
         non_ascii_ratio = non_ascii / len(letters_only)
-        if non_ascii >= 3 and non_ascii_ratio >= 0.45:
+        if non_ascii >= 2 and non_ascii_ratio >= 0.30:
             _lang_debug(
                 f"sender={sender} len_w={len(words)} len_c={len(cleaned)} "
                 f"non_ascii_ratio={non_ascii_ratio:.2f} decision=FLAG(script) text='{_sanitize_log_text(cleaned)}'"
@@ -621,10 +624,10 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
     # Step 2: Romanized Indic / code-mixed check (lipi-lid)
     lipi_hit, lipi_conf, lipi_lang, lipi_cm = _check_lipi_romanized(cleaned, len(words))
 
-    # Step 3: Restricted lingua-py fallback on longer messages only
+    # Step 3: Restricted lingua-py fallback on shorter multi-word messages
     lingua_top, lingua_conf, lingua_en_conf = "none", 0.0, 0.0
     lingua_hit = False
-    if _LINGUA is not None and len(words) >= 5 and len(cleaned) >= 28:
+    if _LINGUA is not None and len(words) >= 3 and len(cleaned) >= 15:
         try:
             scores = _LINGUA.compute_language_confidence_values(cleaned)
             if scores:
@@ -660,14 +663,34 @@ def is_non_english_message(text: str, sender: str = "") -> tuple[bool, str]:
     return flagged, decision
 
 
+def _is_duplicate_lang_event(key: str, text: str, now: float) -> bool:
+    norm = re.sub(r"\s+", " ", (text or "").strip().lower())
+    digest = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+    with lang_lock:
+        prev = user_lang_seen_hashes.get(key)
+        if prev and prev[0] == digest and (now - prev[1]) <= LANG_DEDUPE_TTL_SEC:
+            return True
+        user_lang_seen_hashes[key] = (digest, now)
+        if len(user_lang_seen_hashes) > 2000:
+            cutoff = now - (LANG_DEDUPE_TTL_SEC * 4)
+            stale_keys = [k for k, (_, ts) in user_lang_seen_hashes.items() if ts < cutoff]
+            for k in stale_keys:
+                user_lang_seen_hashes.pop(k, None)
+    return False
+
+
 def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict | None]:
     if is_ignored_sender(sender):
         return None, None
+    key = sender.lower().strip()
+    now = time.time()
+    if _is_duplicate_lang_event(key, text, now):
+        _lang_debug(f"mod sender={sender} action=DEDUPE_SKIP")
+        return None, None
+
     flagged, reason = is_non_english_message(text, sender=sender)
     if not flagged:
         return None, None
-    key = sender.lower().strip()
-    now = time.time()
     cutoff = now - LANG_WINDOW_SEC
     admin_exempt_kick = is_admin(sender)
 
@@ -1628,6 +1651,7 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
             user_lang_last_warn_ts.pop(key, None)
             user_lang_last_warn_level.pop(key, None)
             user_lang_recent_texts.pop(key, None)
+            user_lang_seen_hashes.pop(key, None)
         if payload.announce_on_success:
             if payload.reason == "link_spam":
                 msg = f"⌯⌲ {username} has been kicked from the GC for repeatedly sending links 😠"
@@ -1960,12 +1984,14 @@ def api_admin_reset_limits(payload: ResetLimitsPayload, x_admin_secret: str = He
                 user_lang_last_warn_ts.clear()
                 user_lang_last_warn_level.clear()
                 user_lang_recent_texts.clear()
+                user_lang_seen_hashes.clear()
                 pending_lang_kicks.clear()
             else:
                 user_lang_hit_ts_hist.pop(key, None)
                 user_lang_last_warn_ts.pop(key, None)
                 user_lang_last_warn_level.pop(key, None)
                 user_lang_recent_texts.pop(key, None)
+                user_lang_seen_hashes.pop(key, None)
                 pending_lang_kicks.discard(key)
     for cache, lock, kinds in ((ai_usage_cache, ai_usage_lock, ("ai", "both", "all")), (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")), (report_usage_cache, report_usage_lock, ("report", "all"))):
         if payload.kind in kinds:
@@ -2003,6 +2029,7 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
         user_lang_last_warn_ts.clear()
         user_lang_last_warn_level.clear()
         user_lang_recent_texts.clear()
+        user_lang_seen_hashes.clear()
         pending_lang_kicks.clear()
     return {"status": "ok", "message": "Weekly tallies zeroed"}
 
