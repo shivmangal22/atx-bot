@@ -1,6 +1,7 @@
 fastapi
-uvicorn
+uvicorn[standard]
 pydantic
 google-genai
 pymongo[srv]
 requests
+lingua-language-detector
