@@ -15,6 +15,28 @@ from pymongo import MongoClient, UpdateOne
 from google import genai
 from google.genai import types
 
+try:
+    from lingua import Language, LanguageDetectorBuilder
+
+    _LINGUA = (
+        LanguageDetectorBuilder.from_languages(
+            Language.ENGLISH,
+            Language.SPANISH,
+            Language.FRENCH,
+            Language.HINDI,
+            Language.TAMIL,
+            Language.TELUGU,
+            Language.BENGALI,
+            Language.CHINESE,
+            Language.ARABIC,
+            Language.PORTUGUESE,
+        )
+        .with_low_accuracy_mode()
+        .build()
+    )
+except Exception:
+    _LINGUA = None
+
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
@@ -70,10 +92,12 @@ CASUAL_SHORT_WORDS = {
 }
 
 ROMANIZED_NON_EN_WORDS = {
-    "kya", "hai", "hain", "nahi", "nahin", "acha", "accha", "bhai", "yaar", "kuch",
-    "bata", "batao", "bol", "bolo", "karo", "karna", "mat", "chalo", "kaise", "kyun",
-    "kyu", "mein", "main", "tum", "hum", "wala", "wali", "tha", "thi", "the", "ho",
-    "hoga", "hogi", "apna", "meri", "tera", "teri", "sahi", "galat", "abhi", "kal",
+    "kya", "hai", "hain", "nahi", "nahin", "nhi", "acha", "accha", "bhai", "yaar", "kuch",
+    "bata", "batao", "bol", "bolo", "kar", "karo", "karna", "kr", "skta", "skte", "sakta",
+    "sakte", "sakti", "mat", "chalo", "kaise", "kese", "kyun", "kyu", "mein", "main", "tum",
+    "hum", "wala", "wali", "tha", "thi", "the", "ho", "hoga", "hogi", "apna", "meri", "tera",
+    "teri", "sahi", "galat", "abhi", "kal", "par", "sab", "thik", "theek", "koi", "ye", "yeh",
+    "woh", "wo", "aur", "or", "liye", "unka", "unki", "hun", "hoon",
 }
 
 LINK_PATTERNS = re.compile(
@@ -470,7 +494,7 @@ def is_non_english_message(text: str) -> bool:
     cleaned = (text or "").strip()
     if not cleaned or cleaned.startswith(PREFIX) or LINK_PATTERNS.search(cleaned):
         return False
-    words = [w.lower().strip(".,!?\"'()[]{}") for w in cleaned.split() if w.strip(".,!?\"'()[]{}")]
+    words = [w.lower().strip(".,!?\"'()[]{}:;") for w in cleaned.split() if w.strip(".,!?\"'()[]{}:;")]
     if not words:
         return False
     if len(words) <= 2 and all(w in CASUAL_SHORT_WORDS for w in words):
@@ -482,14 +506,20 @@ def is_non_english_message(text: str) -> bool:
         cleaned,
     )
     if letters_only:
-        non_ascii_letters = sum(1 for ch in letters_only if ord(ch) > 127)
-        if (non_ascii_letters / len(letters_only)) >= 0.35:
+        non_ascii = sum(1 for ch in letters_only if ord(ch) > 127)
+        if non_ascii >= 1 and (non_ascii / len(letters_only)) >= 0.15:
             return True
 
-    roman_hits = sum(1 for w in words if w in ROMANIZED_NON_EN_WORDS)
-    if len(words) >= 2 and (roman_hits / len(words)) >= 0.45:
-        return True
-    return False
+    if _LINGUA is not None and len(words) >= 3:
+        try:
+            detected = _LINGUA.detect_language_of(cleaned)
+            if detected is not None and detected != Language.ENGLISH:
+                return True
+        except Exception:
+            pass
+
+    non_en_hits = sum(1 for w in words if w in ROMANIZED_NON_EN_WORDS)
+    return non_en_hits >= 2 or (len(words) >= 3 and (non_en_hits / len(words)) >= 0.35)
 
 
 def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict | None]:
@@ -1293,10 +1323,10 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         exited = " [exited]" if doc.get("in_gc") is False else ""
         return f"📈{doc['username']}{exited}'s stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
-        return ("This command is Staff only 🛡️\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
+        return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
         if not is_admin(sender):
-            return "This command is Staff only 🛡️\nBetter report (!report) instead of trying to kick others 🍟", None
+            return "This command is Staff only 🛡️\n\nBetter report (!report) instead of trying to kick others 🍟", None
         target = parse_single_username(arg) if arg else None
         if not target:
             return syntax_reply("!kick @username", "Staff command to remove a member from the GC."), None
