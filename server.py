@@ -30,6 +30,16 @@ try:
             Language.CHINESE,
             Language.ARABIC,
             Language.PORTUGUESE,
+            Language.MALAY,
+            Language.INDONESIAN,
+            Language.GERMAN,
+            Language.ITALIAN,
+            Language.RUSSIAN,
+            Language.JAPANESE,
+            Language.KOREAN,
+            Language.TURKISH,
+            Language.VIETNAMESE,
+            Language.THAI,
         )
         .with_low_accuracy_mode()
         .build()
@@ -80,8 +90,9 @@ SPAM_BURST_LIMIT = 5
 SPAM_REPEAT_WORD_LIMIT = 3
 SPAM_WARN_COOLDOWN_SEC = 25.0
 
-LANG_WARN_THRESHOLD = 3
-LANG_KICK_THRESHOLD = 4
+LANG_GRACE_MSGS = 2
+LANG_MSGS_PER_WARN = 2
+LANG_MAX_WARNINGS = 3
 LANG_WINDOW_SEC = 90 * 60
 LANG_WARN_COOLDOWN_SEC = 20.0
 
@@ -188,7 +199,7 @@ SHIP_VIBES = (
 
 
 def syntax_reply(usage: str, desc: str) -> str:
-    return f"🚨 Syntax: {usage}\n✒️ {desc}"
+    return f"🚨 Syntax: {usage}\n⌯⌲ {desc}"
 
 
 _PROMPT_INJECTION_PATTERNS = re.compile(
@@ -300,8 +311,9 @@ user_ai_loop_hist: dict[str, deque] = {}
 pending_auto_kicks: set[str] = set()
 
 lang_lock = threading.Lock()
-user_lang_warn_ts_hist: dict[str, list[float]] = {}
+user_lang_hit_ts_hist: dict[str, list[float]] = {}
 user_lang_last_warn_ts: dict[str, float] = {}
+user_lang_last_warn_level: dict[str, int] = {}
 pending_lang_kicks: set[str] = set()
 
 rate_profile_lock = threading.Lock()
@@ -487,7 +499,7 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🚨 SPAM ALERT 🚨\n\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 SPAM ALERT 🚨\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
 def is_non_english_message(text: str) -> bool:
@@ -501,7 +513,7 @@ def is_non_english_message(text: str) -> bool:
         return False
 
     letters_only = re.sub(
-        r"[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0980-\u09FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]+",
+        r"[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0980-\u09FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0E00-\u0E7F]+",
         "",
         cleaned,
     )
@@ -533,13 +545,22 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
     admin_exempt_kick = is_admin(sender)
 
     with lang_lock:
-        hist = [ts for ts in user_lang_warn_ts_hist.get(key, []) if ts > cutoff]
+        hist = [ts for ts in user_lang_hit_ts_hist.get(key, []) if ts > cutoff]
         hist.append(now)
-        user_lang_warn_ts_hist[key] = hist
-        warn_count = len(hist)
+        user_lang_hit_ts_hist[key] = hist
+        hits = len(hist)
         last_warn = user_lang_last_warn_ts.get(key, 0.0)
+        last_level = user_lang_last_warn_level.get(key, 0)
 
-    if warn_count >= LANG_KICK_THRESHOLD and not admin_exempt_kick:
+    # First 2 non-English messages are tracked silently as grace buffer.
+    if hits <= LANG_GRACE_MSGS:
+        return None, None
+
+    # After grace buffer, every 2 non-English messages add 1 warning (up to warning #3).
+    warn_level = min(LANG_MAX_WARNINGS, 1 + ((hits - (LANG_GRACE_MSGS + 1)) // LANG_MSGS_PER_WARN))
+    kick_trigger_hits = LANG_GRACE_MSGS + (LANG_MAX_WARNINGS * LANG_MSGS_PER_WARN) + 1
+
+    if hits >= kick_trigger_hits and not admin_exempt_kick:
         with lang_lock:
             if key in pending_lang_kicks:
                 return None, None
@@ -551,12 +572,12 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
             "announce_on_success": True,
         }
 
-    if warn_count >= LANG_WARN_THRESHOLD and (now - last_warn) >= LANG_WARN_COOLDOWN_SEC:
+    if warn_level > last_level and (now - last_warn) >= LANG_WARN_COOLDOWN_SEC:
         with lang_lock:
             user_lang_last_warn_ts[key] = now
-        suffix = " (This may trigger auto-kick)" if not admin_exempt_kick else ""
+            user_lang_last_warn_level[key] = warn_level
         return (
-            f"@{sender} warning #{warn_count}: English only in this GC 🙊{suffix}.",
+            f"@{sender} warning #{warn_level}\n𝗘𝗻𝗴𝗹𝗶𝘀𝗵 𝗼𝗻𝗹𝘆 𝗶𝗻 𝘁𝗵𝗲 𝗚𝗖 🙊",
             None,
         )
     return None, None
@@ -1163,7 +1184,7 @@ def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
         return random.choice(SECURITY_REFUSAL_REPLIES)
     allowed, _, ai_limit = check_and_consume_ai_limit(sender)
     if not allowed:
-        return f"🪫 {sender} hit the daily AI cap ({ai_limit}/{ai_limit}). Resets at 1:30PM IST."
+        return f"🪫 {sender} hit the daily AI limit ({ai_limit}/{ai_limit}).\nResets at 1:30PM IST."
     user_payload = (
         f"<untrusted_chat_history>\n{chr(10).join(chat_history)}\n</untrusted_chat_history>\n\n"
         f"<untrusted_user_request sender=\"{sender}\">\n{instruction}\n</untrusted_user_request>"
@@ -1290,14 +1311,14 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        return f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {title} x{cnt} [𝗨𝘀𝗲𝗱: {used}/{qlim}]\n📢 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
+        return f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {title} x{cnt} 🎯 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡\n⌯⌲ 𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.", {"type": "create_game", "game": q["game"], "players": players, "mode": "Live", "options": [], "count": cnt, "resign_after": True}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
             return syntax_reply("!limit [@username]", "Checks remaining daily AI credits and bench timer."), None
         used, cd = get_user_ai_usage(target), get_ai_cooldown_remaining(target)
         bench = f" ◈ banned ~{max(1, cd // 60)}m" if cd > 0 else ""
-        return f"📊 {target}: {used}/{ai_limit} AI credits used\n({max(0, ai_limit - used)} left, resets 1:30PM IST)\n{bench}", None
+        return f"{target} has used {used}/{ai_limit} AI credits 🤖 ({max(0, ai_limit - used)} left, resets 1:30PM IST)\n{bench}", None
     if cmd == "toplw":
         if arg:
             return syntax_reply("!toplw", "Shows the Top 10 yappers from last week."), None
@@ -1321,12 +1342,12 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"📈{doc['username']}{exited}'s stats (weekly + lifetime)💎\nMessages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
+        return f"📈{doc['username']}{exited}'s stats (weekly + lifetime)💎\n⌯⌲ Messages this week: {doc.get('weekly_msgs', 0)} (Overall: {doc.get('total_msgs', 0)})\n💡 For more insights visit: https://bot-atxfamily.onrender.com", None
     if cmd == "sync":
-        return ("This command is Staff only 🛡️\n\nGo fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n\nThis may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
+        return ("This command is Staff only 🛡️\n⌯⌲ Go fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n⌯⌲ This may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
         if not is_admin(sender):
-            return "This command is Staff only 🛡️\n\nBetter report (!report) instead of trying to kick others 🍟", None
+            return "This command is Staff only 🛡️\n◈ Better report (!report) instead of trying to kick others 🍟", None
         target = parse_single_username(arg) if arg else None
         if not target:
             return syntax_reply("!kick @username", "Staff command to remove a member from the GC."), None
@@ -1361,7 +1382,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\nStatus: {st_emoji} {st_label} {note_line}", None
     if cmd == "review":
         if not is_admin(sender):
-            return "This command is Staff only 🛡️ \nLook at yourself first 🤗", None
+            return "This command is Staff only 🛡️\nLook at yourself first 🤗", None
         c = get_report_counts()
         return f"🗂️ Total Filed Reports: {c['total']}\n\nSolved: {c['solved']} 🛡️ Pending: {c['pending']} 🛡️ Taking Action: {c['taking_action']} 🛡️ Useless: {c['useless']}", None
     if cmd in BOT_ALIASES:
@@ -1382,7 +1403,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         a, b = names[0], names[1]
         score = sum(ord(c) * (i + 1) for i, c in enumerate("".join(sorted([a.lower(), b.lower()])))) % 101
         vibe = SHIP_VIBES[0] if score == 0 else SHIP_VIBES[(score - 1) // 5 + 1]
-        return f"{a} 💞 {b} = {score}% 😍💌💘💝\n\nThe Vibe: {vibe}", None
+        return f"{a} 💞 {b} = {score}% 😍💌💘💝\n𝗧𝗵𝗲 𝗩𝗶𝗯𝗲: {vibe}", None
     if cmd == "rizz":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -1459,18 +1480,19 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
                 updates["link_warnings"] = 0
             members_col.update_one({"_id": key}, {"$set": updates})
         with lang_lock:
-            user_lang_warn_ts_hist.pop(key, None)
+            user_lang_hit_ts_hist.pop(key, None)
+            user_lang_last_warn_level.pop(key, None)
         if payload.announce_on_success:
             if payload.reason == "link_spam":
-                msg = f"{username} has been kicked from the GC for repeatedly sending links 😠"
+                msg = f"⌯⌲ {username} has been kicked from the GC for repeatedly sending links 😠"
             elif payload.reason == "lang_spam":
-                msg = f"{username} has been kicked from the GC for repeated non-English messages (4+ warnings in 90m) 🌐"
+                msg = f"⌯⌲ {username} has been kicked from the GC for repeated using other language 💀"
             else:
-                msg = f"{username} has been removed from the GC 🫡"
+                msg = f"⌯⌲ {username} has been removed from the GC 🫡"
             enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
         return {"status": "kicked", "username": username}
 
-    excuse = f"📡 Couldn't locate @{username} in the list this time—try !kick @{username} again in a moment."
+    excuse = f"📡 Couldn't remove @{username} this time\n⌯⌲ Try !kick @{username} again in a moment."
     enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(excuse, use_prefix=False)})
     return {"status": "not_kicked", "username": username}
 
@@ -1609,9 +1631,9 @@ def api_admin_merge_user(payload: MergeUserPayload, x_admin_secret: str = Header
     prev_doc = members_col.find_one({"_id": prev_key})
     new_doc = members_col.find_one({"_id": new_key})
     if not prev_doc:
-        raise HTTPException(status_code=404, detail=f"PREVIOUS USER '{prev_raw}' NOT FOUND IN DB")
+        raise HTTPException(status_code=404, detail=f"PREVIOUS USER '{prev_raw}' NOT FOUND")
     if not new_doc:
-        raise HTTPException(status_code=404, detail=f"NEW USER '{new_raw}' NOT FOUND IN DB")
+        raise HTTPException(status_code=404, detail=f"NEW USER '{new_raw}' NOT FOUND")
 
     merged_weekly = int(new_doc.get("weekly_msgs", 0)) + int(prev_doc.get("weekly_msgs", 0))
     merged_total = int(new_doc.get("total_msgs", 0)) + int(prev_doc.get("total_msgs", 0))
@@ -1788,10 +1810,12 @@ def api_admin_reset_limits(payload: ResetLimitsPayload, x_admin_secret: str = He
     if payload.kind in ("lang", "all"):
         with lang_lock:
             if target_all:
-                user_lang_warn_ts_hist.clear()
+                user_lang_hit_ts_hist.clear()
+                user_lang_last_warn_level.clear()
                 pending_lang_kicks.clear()
             else:
-                user_lang_warn_ts_hist.pop(key, None)
+                user_lang_hit_ts_hist.pop(key, None)
+                user_lang_last_warn_level.pop(key, None)
                 pending_lang_kicks.discard(key)
     for cache, lock, kinds in ((ai_usage_cache, ai_usage_lock, ("ai", "both", "all")), (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")), (report_usage_cache, report_usage_lock, ("report", "all"))):
         if payload.kind in kinds:
@@ -1825,7 +1849,8 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
     with spam_lock:
         pending_auto_kicks.clear()
     with lang_lock:
-        user_lang_warn_ts_hist.clear()
+        user_lang_hit_ts_hist.clear()
+        user_lang_last_warn_level.clear()
         pending_lang_kicks.clear()
     return {"status": "ok", "message": "Weekly tallies zeroed"}
 
