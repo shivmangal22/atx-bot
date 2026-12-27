@@ -92,14 +92,16 @@ SPAM_WARN_COOLDOWN_SEC = 25.0
 
 LANG_GRACE_MSGS = 2
 LANG_MSGS_PER_WARN = 2
-LANG_MAX_WARNINGS = 3
+LANG_MAX_WARNINGS = 5
 LANG_WINDOW_SEC = 90 * 60
-LANG_WARN_COOLDOWN_SEC = 20.0
+LANG_WARN_COOLDOWN_SEC = 90.0
 
 CASUAL_SHORT_WORDS = {
     "yes", "no", "ok", "okay", "k", "kk", "hmm", "hm", "huh", "oh", "ah", "ha", "haha",
-    "lol", "lmao", "si", "sí", "haan", "han", "nah", "yup", "yep", "nope", "bro", "bruh",
-    "gm", "gn", "hi", "hey", "yo", "sup", "bye", "ty", "thx", "gg", "wp", "idk", "ikr",
+    "lol", "lmao", "lmfao", "rofl", "si", "sí", "haan", "han", "nah", "yup", "yep", "nope",
+    "bro", "bruh", "gm", "gn", "hi", "hey", "yo", "sup", "bye", "ty", "thx", "gg", "wp",
+    "idk", "ikr", "idc", "rn", "fr", "ngl", "tbh", "smh", "imo", "pls", "plz", "np", "bet",
+    "cap", "u", "ur", "ma", "tf", "wtf", "check", "done", "true", "fake", "nice", "same",
 }
 
 ROMANIZED_NON_EN_WORDS = {
@@ -506,12 +508,11 @@ def is_non_english_message(text: str) -> bool:
     cleaned = (text or "").strip()
     if not cleaned or cleaned.startswith(PREFIX) or LINK_PATTERNS.search(cleaned):
         return False
-    words = [w.lower().strip(".,!?\"'()[]{}:;") for w in cleaned.split() if w.strip(".,!?\"'()[]{}:;")]
+    words = [w.lower().strip(".,!?\"'()[]{}:;@") for w in cleaned.split() if w.strip(".,!?\"'()[]{}:;@")]
     if not words:
         return False
-    if len(words) <= 2 and all(w in CASUAL_SHORT_WORDS for w in words):
-        return False
 
+    # Clear non-Latin script messages (e.g., Devanagari, Arabic, CJK, Cyrillic)
     letters_only = re.sub(
         r"[^A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0900-\u097F\u0980-\u09FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0E00-\u0E7F]+",
         "",
@@ -519,19 +520,29 @@ def is_non_english_message(text: str) -> bool:
     )
     if letters_only:
         non_ascii = sum(1 for ch in letters_only if ord(ch) > 127)
-        if non_ascii >= 1 and (non_ascii / len(letters_only)) >= 0.15:
+        if non_ascii >= 3 and (non_ascii / len(letters_only)) >= 0.45:
             return True
 
-    if _LINGUA is not None and len(words) >= 3:
+    # Relaxed short-chat / abbreviation handling for normal peaceful conversations
+    if len(words) <= 2 or len(cleaned) < 24:
+        return False
+    if all(w in CASUAL_SHORT_WORDS for w in words):
+        return False
+
+    # High-confidence Lingua check only on longer messages
+    if _LINGUA is not None and len(words) >= 6 and len(cleaned) >= 32:
         try:
-            detected = _LINGUA.detect_language_of(cleaned)
-            if detected is not None and detected != Language.ENGLISH:
-                return True
+            scores = _LINGUA.compute_language_confidence_values(cleaned)
+            if scores:
+                top_lang, top_conf = scores[0].language, float(scores[0].value)
+                en_conf = next((float(s.value) for s in scores if s.language == Language.ENGLISH), 0.0)
+                if top_lang != Language.ENGLISH and top_conf >= 0.80 and (top_conf - en_conf) >= 0.35:
+                    return True
         except Exception:
             pass
 
     non_en_hits = sum(1 for w in words if w in ROMANIZED_NON_EN_WORDS)
-    return non_en_hits >= 2 or (len(words) >= 3 and (non_en_hits / len(words)) >= 0.35)
+    return non_en_hits >= 3 and (non_en_hits / len(words)) >= 0.45
 
 
 def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict | None]:
@@ -556,7 +567,7 @@ def handle_language_moderation(sender: str, text: str) -> tuple[str | None, dict
     if hits <= LANG_GRACE_MSGS:
         return None, None
 
-    # After grace buffer, every 2 non-English messages add 1 warning (up to warning #3).
+    # After grace buffer, every 2 non-English messages add 1 warning (up to warning #5).
     warn_level = min(LANG_MAX_WARNINGS, 1 + ((hits - (LANG_GRACE_MSGS + 1)) // LANG_MSGS_PER_WARN))
     kick_trigger_hits = LANG_GRACE_MSGS + (LANG_MAX_WARNINGS * LANG_MSGS_PER_WARN) + 1
 
@@ -1811,10 +1822,12 @@ def api_admin_reset_limits(payload: ResetLimitsPayload, x_admin_secret: str = He
         with lang_lock:
             if target_all:
                 user_lang_hit_ts_hist.clear()
+                user_lang_last_warn_ts.clear()
                 user_lang_last_warn_level.clear()
                 pending_lang_kicks.clear()
             else:
                 user_lang_hit_ts_hist.pop(key, None)
+                user_lang_last_warn_ts.pop(key, None)
                 user_lang_last_warn_level.pop(key, None)
                 pending_lang_kicks.discard(key)
     for cache, lock, kinds in ((ai_usage_cache, ai_usage_lock, ("ai", "both", "all")), (quest_usage_cache, quest_usage_lock, ("quest", "both", "all")), (report_usage_cache, report_usage_lock, ("report", "all"))):
@@ -1850,6 +1863,7 @@ def api_admin_reset_weekly(x_admin_secret: str = Header(default="")):
         pending_auto_kicks.clear()
     with lang_lock:
         user_lang_hit_ts_hist.clear()
+        user_lang_last_warn_ts.clear()
         user_lang_last_warn_level.clear()
         pending_lang_kicks.clear()
     return {"status": "ok", "message": "Weekly tallies zeroed"}
