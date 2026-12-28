@@ -92,15 +92,27 @@
                                 </div>
                             </div>
                             <div class="grid-4" style="margin-bottom:8px">
-                                <div><label class="field-lbl" for="qGame">Game</label><input id="qGame"
-                                        placeholder="Game"></div>
-                                <div><label class="field-lbl" for="qGc">Scope</label><select id="qGc">
+                                <div><label class="field-lbl" for="qGame">Game 1</label><input id="qGame"
+                                        placeholder="Game 1"></div>
+                                <div><label class="field-lbl" for="qGc">Scope 1</label><select id="qGc">
                                         <option value="gc">In GC</option>
                                         <option value="nogc">Not in GC</option>
                                     </select></div>
                                 <div><label class="field-lbl" for="qCnt">No. of Games</label><input id="qCnt"
-                                        type="number" value="2" min="1" max="5"></div>
+                                        type="number" value="1" min="1" max="5"></div>
                                 <div><label class="field-lbl" for="qMin">Min P</label><input id="qMin" type="number"
+                                        placeholder="Min Players"></div>
+                            </div>
+                            <div class="grid-4" style="margin-bottom:8px">
+                                <div><label class="field-lbl" for="qGame2">Game 2 (Opt)</label><input id="qGame2"
+                                        placeholder="Optional"></div>
+                                <div><label class="field-lbl" for="qGc2">Scope 2</label><select id="qGc2">
+                                        <option value="nogc">Not in GC</option>
+                                        <option value="gc">In GC</option>
+                                    </select></div>
+                                <div><label class="field-lbl" for="qCnt2">Games 2</label><input id="qCnt2"
+                                        type="number" value="1" min="1" max="5"></div>
+                                <div><label class="field-lbl" for="qMin2">Min P 2</label><input id="qMin2" type="number"
                                         placeholder="Min Players"></div>
                             </div>
                             <div class="row"><button class="btn" type="button" id="btnSaveQ">Save Quest</button><button
@@ -342,7 +354,7 @@
                         </div>
                         <div class="cmd-grid">
                             <div class="cmd-card staff"><code>!setqt &lt;game&gt; &lt;1-5&gt; [minP] [nogc]</code>
-                                <p>Sets or clears today's quest.</p>
+                                <p>Sets or clears today's quest (supports <code>| game2 ...</code>).</p>
                             </div>
                             <div class="cmd-card staff"><code>!review</code>
                                 <p>Tracks total filed reports.</p>
@@ -421,7 +433,14 @@
                 const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
                 document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24;
                 document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = mems.length - inGc.length;
-                document.getElementById('qStat').textContent = d.daily_quest && d.daily_quest.game ? d.daily_quest.game + ' (' + d.daily_quest.num_games + 'x)' : 'No quest is set yet!';
+                const qd = d.daily_quest;
+                if (qd && Array.isArray(qd.games) && qd.games.length) {
+                    document.getElementById('qStat').textContent = qd.games.map(l => l.game + ' x' + l.num_games + (l.in_gc === false ? ' [NoGC]' : '')).join(' + ');
+                } else if (qd && qd.game) {
+                    document.getElementById('qStat').textContent = qd.game + ' (' + qd.num_games + 'x)';
+                } else {
+                    document.getElementById('qStat').textContent = 'No quest is set yet!';
+                }
                 document.getElementById('hrEnabled').value = String(d.hourly_game_enabled !== false);
                 const hrSel = document.getElementById('hrOverride');
                 const pool = d.hourly_pool || [];
@@ -502,7 +521,15 @@
                 const r = await fetch('/api/admin/link_warnings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: u, action: 'reset', warnings: 0 }) });
                 const d = await r.json(); if (!r.ok) return toast(d.detail || 'Failed'); toast(d.message || 'Reset'); syncAdmin();
             });
-            document.getElementById('btnSaveQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: document.getElementById('qGame').value.trim(), num_games: +document.getElementById('qCnt').value || 2, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' }) }); toast('Saved'); syncAdmin(); });
+            document.getElementById('btnSaveQ').addEventListener('click', async () => {
+                const g1 = document.getElementById('qGame').value.trim();
+                const g2 = document.getElementById('qGame2').value.trim();
+                const games = [];
+                if (g1) games.push({ game: g1, num_games: +document.getElementById('qCnt').value || 1, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' });
+                if (g2) games.push({ game: g2, num_games: +document.getElementById('qCnt2').value || 1, min_players: document.getElementById('qMin2').value ? +document.getElementById('qMin2').value : null, in_gc: document.getElementById('qGc2').value === 'gc' });
+                await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: g1, num_games: +document.getElementById('qCnt').value || 1, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc', games }) });
+                toast('Saved'); syncAdmin();
+            });
             document.getElementById('btnClearQ').addEventListener('click', async () => { await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAdmin(); });
             document.getElementById('btnSaveCfg').addEventListener('click', async () => { await fetch('/api/admin/settings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); toast('Applied'); syncAdmin(); });
             document.getElementById('btnRst').addEventListener('click', async () => { const u = document.getElementById('rstUser').value.replace(/^@/, '').trim(); await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdrs(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) }); document.getElementById('rstUser').value = ''; toast('Reset'); syncAdmin(); });
