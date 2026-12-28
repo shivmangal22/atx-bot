@@ -483,9 +483,7 @@ def maybe_schedule_hourly_game():
         with _hourly_announce_lock:
             if _hourly_announced_slot != slot_key:
                 _hourly_announced_slot = slot_key
-                msg = (
-                    f"⏰ Hourly Game: {preset['name']}\n⌯⌲Creating in 10s..."
-                )
+                msg = f"⏰ Hourly Game: {preset['name']}\n⌯⌲ Creating in 10s..."
                 with action_queue_lock:
                     dashboard_action_queue.appendleft({"type": "announce", "messages": [msg]})
 
@@ -927,8 +925,13 @@ def get_pending_actions_summary() -> list[str]:
     with action_queue_lock:
         out = []
         for a in dashboard_action_queue:
-            detail = a["targets"][0] if a.get("targets") else a.get("target") or a.get("game") or ""
-            out.append(f"{a.get('type')}{': ' + detail if detail else ''}")
+            if a.get("type") == "create_quest_batch":
+                legs = a.get("games") or []
+                detail = ", ".join(f"{g.get('num_games', 1)}x {g.get('game', '')}" for g in legs)
+                out.append(f"quest_batch: {detail}")
+            else:
+                detail = a["targets"][0] if a.get("targets") else a.get("target") or a.get("game") or ""
+                out.append(f"{a.get('type')}{': ' + detail if detail else ''}")
         return out
 
 
@@ -1431,8 +1434,11 @@ class MergeUserPayload(BaseModel):
     previous_username: str; new_username: str
 class LinkWarnPayload(BaseModel):
     username: str; action: str = "reset"; warnings: int = 0
+class QuestLegInput(BaseModel):
+    game: str; num_games: int = 1; min_players: int | None = None; in_gc: bool = True
 class QuestPayload(BaseModel):
     op: str = "set"; game: str = ""; num_games: int = 2; min_players: int | None = None; in_gc: bool = True
+    games: list[QuestLegInput] = []
 class HourlyGamePayload(BaseModel):
     enabled: bool = True; override_game: str = ""; clear_override: bool = False
 class SettingsPayload(BaseModel):
@@ -1498,24 +1504,54 @@ def parse_single_username(arg: str) -> str | None:
     return cleaned if re.match(r"^[a-zA-Z0-9_.\-]+$", cleaned) else None
 
 
-def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
-    usage = "!setqt <game> <1-5> [min_players] [nogc]"
-    desc = "Staff command to set or clear daily quest."
-    if not arg or not arg.strip():
-        return None, syntax_reply(usage, desc)
-    raw = arg.strip()
-    in_gc = not bool(re.search(r"\b(nogc|no-gc|public|dm|ranked|outside)\b", raw, flags=re.IGNORECASE))
-    raw = re.sub(r"\b(nogc|no-gc|public|dm|ranked|outside)\b", "", raw, flags=re.IGNORECASE).strip()
-    m = re.match(r"^([a-zA-Z0-9\-\s]+?)\s+(\d+)(?:\s+(\d+))?$", raw)
+def _parse_single_quest_leg(seg: str) -> tuple[dict | None, str | None]:
+    usage = "!setqt <game> <1-5> [min_players] [gc|nogc] [| <game2> <1-5> [min_players] [gc|nogc]]"
+    raw = (seg or "").strip()
+    if not raw:
+        return None, syntax_reply(usage, "Staff command to set or clear daily quest.")
+    scope_match = re.search(r"\b(nogc|no-gc|public|dm|ranked|outside|gc|in-gc|ingc)\b", raw, flags=re.IGNORECASE)
+    in_gc = True
+    if scope_match:
+        tok = scope_match.group(1).lower()
+        in_gc = tok not in ("nogc", "no-gc", "public", "dm", "ranked", "outside")
+        raw = re.sub(r"\b(nogc|no-gc|public|dm|ranked|outside|gc|in-gc|ingc)\b", "", raw, flags=re.IGNORECASE).strip()
+    m = re.match(r"^([a-zA-Z0-9\-\s()!]+?)\s+(\d+)(?:\s+(\d+))?$", raw)
     if not m:
-        return None, syntax_reply(usage, desc)
+        return None, syntax_reply(usage, "Staff command to set or clear daily quest.")
     game_name, num_games = m.group(1).strip(), int(m.group(2))
     explicit_players = int(m.group(3)) if m.group(3) else None
     if not (1 <= num_games <= 5):
-        return None, syntax_reply(usage, "Games count must be between 1 and 4.")
+        return None, syntax_reply(usage, "Games count must be between 1 and 5.")
     if explicit_players is not None and not (2 <= explicit_players <= 16):
         return None, syntax_reply(usage, "Minimum players must be between 2 and 16.")
-    return {"game": game_name, "num_games": num_games, "min_players": infer_min_players(game_name, explicit_players), "in_gc": in_gc}, None
+    return {
+        "game": game_name,
+        "num_games": num_games,
+        "min_players": infer_min_players(game_name, explicit_players),
+        "in_gc": in_gc,
+    }, None
+
+
+def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
+    usage = "!setqt <game> <1-5> [min_players] [nogc] [| <game2> ...]"
+    desc = "Staff command to set or clear daily quest (supports split GC/outside quests)."
+    if not arg or not arg.strip():
+        return None, syntax_reply(usage, desc)
+    segments = [s.strip() for s in re.split(r"\s*\|\s*", arg.strip()) if s.strip()]
+    legs = []
+    for seg in segments:
+        leg, err = _parse_single_quest_leg(seg)
+        if err:
+            return None, err
+        legs.append(leg)
+    first = legs[0]
+    return {
+        "game": first["game"],
+        "num_games": first["num_games"],
+        "min_players": first["min_players"],
+        "in_gc": first["in_gc"],
+        "games": legs,
+    }, None
 
 
 def save_daily_quest(quest_doc: dict | None, set_by: str = "Admin") -> dict | None:
@@ -1527,10 +1563,46 @@ def save_daily_quest(quest_doc: dict | None, set_by: str = "Admin") -> dict | No
         config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_quest": None, "last_quest_reset_ts": qb}}, upsert=True)
         invalidate_config_cache()
         return None
-    full = {"game": quest_doc["game"].strip(), "num_games": int(quest_doc.get("num_games", 2)), "min_players": infer_min_players(quest_doc["game"], quest_doc.get("min_players")), "in_gc": bool(quest_doc.get("in_gc", True)), "set_by": set_by, "set_at": time.time()}
+    raw_legs = quest_doc.get("games") or [quest_doc]
+    legs = [
+        {
+            "game": leg["game"].strip(),
+            "num_games": max(1, min(5, int(leg.get("num_games", 2)))),
+            "min_players": infer_min_players(leg["game"], leg.get("min_players")),
+            "in_gc": bool(leg.get("in_gc", True)),
+        }
+        for leg in raw_legs
+        if (leg.get("game") or "").strip()
+    ]
+    if not legs:
+        return None
+    first = legs[0]
+    full = {
+        "game": first["game"],
+        "num_games": first["num_games"],
+        "min_players": first["min_players"],
+        "in_gc": first["in_gc"],
+        "games": legs,
+        "set_by": set_by,
+        "set_at": time.time(),
+    }
     config_col.update_one({"_id": "bot_config"}, {"$set": {"daily_quest": full, "last_quest_reset_ts": qb}}, upsert=True)
     invalidate_config_cache()
     return full
+
+
+def _get_quest_legs(q: dict) -> list[dict]:
+    legs = q.get("games")
+    if isinstance(legs, list) and legs:
+        return legs
+    if q.get("game"):
+        return [{
+            "game": q["game"],
+            "num_games": int(q.get("num_games", 2)),
+            "min_players": int(q.get("min_players", 2)),
+            "in_gc": bool(q.get("in_gc", True)),
+        }]
+    return []
 
 
 def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
@@ -1589,16 +1661,24 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if err:
             return err, None
         saved = save_daily_quest(parsed, set_by=sender)
-        return f"📌 Quest saved: {saved['game'].title()} ({saved['num_games']}x • {saved['min_players']}P • {'GC OK' if saved['in_gc'] else 'Outside GC'})", None
+        legs = _get_quest_legs(saved or {})
+        summary = " + ".join(
+            f"{l['game'].title()} x{l['num_games']} ({'GC' if l.get('in_gc', True) else 'NoGC'})"
+            for l in legs
+        )
+        return f"📌 Quest saved: {summary}", None
     if cmd in ("hiq", "helpquest", "dq"):
         if arg:
             return syntax_reply(f"!{cmd}", "Create today's daily quest games and resigns(play only if not forfeit within 20sec)."), None
         q = cfg.get("daily_quest")
-        if not q or not q.get("game"):
+        legs = _get_quest_legs(q or {}) if q else []
+        if not legs:
             return random.choice(QUEST_REFRESH_REPLIES), None
-        title, cnt, players = q["game"].title(), int(q.get("num_games", 2)), int(q.get("min_players", 2))
-        if not bool(q.get("in_gc", True)):
-            return random.choice(QUEST_NOT_IN_GC_REPLIES).format(game=title, games=cnt), None
+        gc_legs = [l for l in legs if bool(l.get("in_gc", True))]
+        nogc_legs = [l for l in legs if not bool(l.get("in_gc", True))]
+        if not gc_legs:
+            first = nogc_legs[0]
+            return random.choice(QUEST_NOT_IN_GC_REPLIES).format(game=first["game"].title(), games=int(first.get("num_games", 1))), None
         elapsed = time.time() - last_quest_run_ts
         if last_quest_run_ts > 0 and elapsed < q_cooldown:
             return random.choice(QUEST_COOLDOWN_REPLIES).format(secs=int(q_cooldown - elapsed) + 1), None
@@ -1606,23 +1686,25 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not ok:
             return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
         last_quest_run_ts = time.time()
-        preset = get_game_preset(q["game"]) or {}
-        has_resign = bool(preset.get("has_resign", True))
-        return (
-            f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {title} x{cnt} 🎯 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡 😌\n⌯⌲ 𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀.",
-            {
-                "type": "create_game",
-                "game": q["game"],
-                "players": players,
+        batch_items = []
+        for l in gc_legs:
+            preset = get_game_preset(l["game"]) or {}
+            batch_items.append({
+                "game": l["game"],
+                "players": int(l.get("min_players") or preset.get("default_players") or 2),
                 "players_label": preset.get("players_label", "Players"),
                 "mode_label": preset.get("mode_label", "Game Mode"),
                 "mode": "Live",
                 "options": preset.get("extra_options") or [],
-                "count": cnt,
-                "resign_after": has_resign,
-                "source": "quest",
-            },
-        )
+                "count": int(l.get("num_games", 1)),
+                "resign_after": bool(preset.get("has_resign", True)),
+            })
+        gc_label = " + ".join(f"{l['game'].title()} x{int(l.get('num_games', 1))}" for l in gc_legs)
+        msg = f"🎯 𝗧𝗢𝗗𝗔𝗬'𝗦 𝗤𝗨𝗘𝗦𝗧: {gc_label} 🎯 𝗝𝗢𝗜𝗡 and 𝗗𝗢𝗡'𝗧 𝗣𝗟𝗔𝗬 𝗜𝗡 𝗙𝗜𝗥𝗦𝗧 𝗧𝗨𝗥𝗡 😌\n⌯⌲ 𝗣𝗟𝗔𝗬 𝗢𝗡𝗟𝗬 𝗜𝗙 𝗡𝗢𝗧 𝗥𝗘𝗦𝗜𝗚𝗡𝗘𝗗 𝗪𝗜𝗧𝗛𝗜𝗡 𝟮𝟬𝘀."
+        if nogc_legs:
+            nogc_label = ", ".join(f"{l['game'].title()} x{int(l.get('num_games', 1))}" for l in nogc_legs)
+            msg += f"\n🚷 Outside GC: {nogc_label} (Public/DM/Ranked)."
+        return msg, {"type": "create_quest_batch", "games": batch_items, "source": "quest"}
     if cmd == "limit":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
@@ -2222,10 +2304,28 @@ def api_admin_quest(payload: QuestPayload, x_admin_secret: str = Header(default=
     if payload.op == "clear":
         save_daily_quest(None, set_by="Hub")
         return {"status": "ok", "message": "Quest cleared"}
-    if not payload.game.strip():
-        raise HTTPException(status_code=400, detail="GAME NAME REQUIRED")
-    saved = save_daily_quest({"game": payload.game.strip(), "num_games": max(1, min(5, int(payload.num_games or 2))), "min_players": infer_min_players(payload.game, payload.min_players), "in_gc": payload.in_gc}, set_by="Hub")
-    return {"status": "ok", "message": f"Quest saved: {saved['game'].title()}"}
+    legs = []
+    if payload.games:
+        for g in payload.games:
+            if (g.game or "").strip():
+                legs.append({
+                    "game": g.game.strip(),
+                    "num_games": max(1, min(5, int(g.num_games or 1))),
+                    "min_players": infer_min_players(g.game, g.min_players),
+                    "in_gc": bool(g.in_gc),
+                })
+    if not legs:
+        if not payload.game.strip():
+            raise HTTPException(status_code=400, detail="GAME NAME REQUIRED")
+        legs.append({
+            "game": payload.game.strip(),
+            "num_games": max(1, min(5, int(payload.num_games or 2))),
+            "min_players": infer_min_players(payload.game, payload.min_players),
+            "in_gc": bool(payload.in_gc),
+        })
+    saved = save_daily_quest({"games": legs}, set_by="Hub")
+    summary = " + ".join(f"{l['game'].title()} x{l['num_games']}" for l in (saved or {}).get("games", legs))
+    return {"status": "ok", "message": f"Quest saved: {summary}"}
 
 
 @app.post("/api/admin/role")
