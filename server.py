@@ -432,6 +432,20 @@ def invalidate_config_cache():
         _config_cache = None
 
 
+def is_known_member_username(username: str) -> bool:
+    key = (username or "").lstrip("@").strip().lower()
+    if not key:
+        return False
+    if key in (BOT_NAME.lower(), *(a.lower() for a in BOT_ALIASES)):
+        return True
+    with buffer_lock:
+        if key in pending_updates:
+            return True
+    if members_col is None:
+        return True
+    return members_col.find_one({"_id": key}, {"_id": 1}) is not None
+
+
 def get_game_preset(game_name: str, force_refresh: bool = False) -> dict | None:
     global _preset_cache
     key = (game_name or "").lower().strip()
@@ -499,6 +513,74 @@ def _pick_daily_hourly_preset(cfg: dict) -> dict | None:
     return chosen
 
 
+def _initial_bucket(name: str) -> str:
+    s = (name or "").strip().lower()
+    if not s:
+        return "_"
+    ch = s[0]
+    if ch == "_":
+        return "_"
+    if ch.isdigit():
+        return "0-9"
+    if "a" <= ch <= "z":
+        return ch
+    return "z"
+
+
+def _distribute_targets_by_initial(docs: list[dict], max_total: int = AUTO_KICK_MAX_BATCH) -> list[str]:
+    buckets: dict[str, list[dict]] = {"_": [], "0-9": []}
+    for ch in "abcdefghijklmnopqrstuvwxyz":
+        buckets[ch] = []
+    for d in docs:
+        uname = str(d.get("username") or "").strip()
+        if not uname:
+            continue
+        buckets.setdefault(_initial_bucket(uname), []).append(d)
+
+    picked: list[str] = []
+    used_ids: set[str] = set()
+
+    # 1 from '_' and 1 from '0-9' when available
+    for special in ("_", "0-9"):
+        pool = buckets.get(special) or []
+        if pool and len(picked) < max_total:
+            chosen = random.choice(pool)
+            picked.append(chosen["username"])
+            used_ids.add(str(chosen["_id"]).lower())
+
+    # Distribute remaining slots across the 26 letters
+    letters = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if buckets.get(ch)]
+    random.shuffle(letters)
+    while len(picked) < max_total and letters:
+        progressed = False
+        for ch in list(letters):
+            if len(picked) >= max_total:
+                break
+            candidates = [d for d in buckets[ch] if str(d["_id"]).lower() not in used_ids]
+            if not candidates:
+                letters.remove(ch)
+                continue
+            chosen = random.choice(candidates)
+            picked.append(chosen["username"])
+            used_ids.add(str(chosen["_id"]).lower())
+            progressed = True
+        if not progressed:
+            break
+
+    # Backfill if still below target count (e.g., 17-20) from remaining pool
+    if len(picked) < min(len(docs), max_total):
+        rem = [d for d in docs if str(d["_id"]).lower() not in used_ids]
+        random.shuffle(rem)
+        for d in rem:
+            if len(picked) >= max_total:
+                break
+            picked.append(d["username"])
+            used_ids.add(str(d["_id"]).lower())
+
+    picked.sort(key=plato_sort_key)
+    return picked
+
+
 def select_inactive_kick_targets(cfg: dict | None = None, bypass_member_threshold: bool = False) -> tuple[list[str], str]:
     if members_col is None:
         return [], "MongoDB not connected."
@@ -539,12 +621,8 @@ def select_inactive_kick_targets(cfg: dict | None = None, bypass_member_threshol
     join_cut = max(1, int(len(lowest_msg_pool) * AUTO_KICK_JOIN_PERCENT))
     selected_docs = lowest_msg_pool[:join_cut]
 
-    # Cap to 17-20 when pool allows, else all selected
-    if len(selected_docs) > AUTO_KICK_MAX_BATCH:
-        selected_docs = selected_docs[:AUTO_KICK_MAX_BATCH]
-
-    targets = [str(d.get("username") or "").strip() for d in selected_docs if d.get("username")]
-    targets.sort(key=plato_sort_key)
+    target_cap = min(len(selected_docs), AUTO_KICK_MAX_BATCH)
+    targets = _distribute_targets_by_initial(selected_docs, max_total=target_cap)
     return targets, f"Selected {len(targets)}/{total_in_gc} (pool={len(inactive_pool)}, 20%={msg_cut}, 25%={join_cut})"
 
 
@@ -782,7 +860,7 @@ def track_and_warn_message_spam(sender: str, text: str) -> str | None:
             },
             upsert=True,
         )
-    return f"🚨 SPAM ALERT 🚨\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 SINGLE WORD ALERT 🚨\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
+    return f"🚨 𝗦𝗣𝗔𝗠 𝗔𝗟𝗘𝗥𝗧 🚨\n🎛️ Easy on the burst, @{sender}—let the feed breathe." if burst else f"🚨 𝗦𝗜𝗡𝗚𝗟𝗘 𝗪𝗢𝗥𝗗 𝗔𝗟𝗘𝗥𝗧 🚨\n🎛️ @{sender}, one-word spamming won't help with the leaderboard."
 
 
 def _check_lipi_romanized(cleaned: str, word_count: int) -> tuple[bool, float, str, bool]:
@@ -1181,8 +1259,8 @@ def parse_report_args(arg: str) -> tuple[str | None, str | None, str | None]:
     if not m:
         return None, None, syntax_reply(usage, desc)
     target, reason = m.group(1).strip(), m.group(2).strip()
-    if len(reason) < 6:
-        return None, None, syntax_reply(usage, "Give at least 6 characters so staff knows what happened.")
+    if len(reason) < 10:
+        return None, None, syntax_reply(usage, "Give at least few more words so staff knows what happened.")
     return target, reason[:220], None
 
 
@@ -1273,10 +1351,10 @@ def _capture_last_week_top10_snapshot(reset_boundary_ts: float, now_ts: float) -
 
 def format_last_week_top10_message(snapshot: dict | None, announce: bool = False) -> str:
     if not snapshot or not snapshot.get("entries"):
-        return "📭 No record of Top 10 from the last week yet."
+        return "⌯⌲ 𝗡𝗼 𝗿𝗲𝗰𝗼𝗿𝗱 𝗼𝗳 𝗧𝗼𝗽 𝟭𝟬 𝗳𝗿𝗼𝗺 𝗹𝗮𝘀𝘁 𝘄𝗲𝗲𝗸 𝘆𝗲𝘁 📭"
     window = snapshot.get("window_label") or "Previous Week"
     board = " ◈ ".join(f"{e.get('rank', i)}. {e['username']} ({e['weekly_msgs']})" for i, e in enumerate(snapshot["entries"][:10], 1))
-    return f"🔁 Weekly count reset!\n𝗧𝗼𝗽 𝟭𝟬 ({window}): {board}" if announce else f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n{board}"
+    return f"Weekly count reset 🔁\n𝗧𝗼𝗽 𝟭𝟬 ({window}): {board}" if announce else f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n{board}"
 
 
 def _queue_weekly_top10_announcement(snapshot: dict):
@@ -1657,7 +1735,7 @@ def _parse_single_quest_leg(seg: str) -> tuple[dict | None, str | None]:
 
 def parse_setquest_args(arg: str) -> tuple[dict | None, str | None]:
     usage = "!setqt <game> <1-5> [min_players] [nogc] [| <game2> ...]"
-    desc = "Staff command to set or clear daily quest (supports split GC/outside quests)."
+    desc = "Staff command to set or clear daily quest."
     if not arg or not arg.strip():
         return None, syntax_reply(usage, desc)
     segments = [s.strip() for s in re.split(r"\s*\|\s*", arg.strip()) if s.strip()]
@@ -1736,7 +1814,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if any(f"@{a}" in lower for a in BOT_ALIASES) and not text.startswith(PREFIX):
         if is_user_command_paused():
             return None, None
-        return ("🧰 Bot is in maintenance mode; try again later.", None) if (maintenance and not is_admin(sender)) else (ask_gemini(sender, f"Reply directly to {sender}: '{text}'"), None)
+        return ("⌯⌲ 𝗕𝗼𝘁 𝗶𝘀 𝗶𝗻 𝗺𝗮𝗶𝗻𝘁𝗲𝗻𝗮𝗻𝗰𝗲 𝗺𝗼𝗱𝗲; 𝗽𝗹𝗲𝗮𝘀𝗲 𝘁𝗿𝘆 𝗮𝗴𝗮𝗶𝗻 𝗹𝗮𝘁𝗲𝗿 🧰", None) if (maintenance and not is_admin(sender)) else (ask_gemini(sender, f"Reply directly to {sender}: '{text}'"), None)
     if not text.startswith(PREFIX):
         return None, None
     body = text[len(PREFIX):].strip()
@@ -1754,7 +1832,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             hrs, rm = divmod(mins, 60)
             eta = f"{hrs}h {rm}m" if hrs else f"{rm}m"
             return f"⏱️ {sender} used all {RATE_PROFILE_MAX_SUCCESS_USES}/{RATE_PROFILE_MAX_SUCCESS_USES} scans in 6h (~{eta} left).", None
-        return f"🪞 Stalking @{sender}'s profile. Give me few seconds!\n[Used {used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h limit]", {"type": "rate_profile", "target": sender}
+        return f"🪞 𝗦𝘁𝗮𝗹𝗸𝗶𝗻𝗴 @{sender}'s 𝗽𝗿𝗼𝗳𝗶𝗹𝗲. 𝗚𝗶𝘃𝗲 𝗺𝗲 𝗮 𝗳𝗲𝘄 𝘀𝗲𝗰𝗼𝗻𝗱𝘀\n[Used {used_6h}/{RATE_PROFILE_MAX_SUCCESS_USES} in 6h limit]", {"type": "rate_profile", "target": sender}
     if cmd == "auth":
         if not arg or config_col is None or not ADMIN_SECRET:
             return None, None
@@ -1767,7 +1845,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             invalidate_config_cache()
         return f"🪪 {target} added in staff list.", None
     if maintenance and not is_admin(sender):
-        return "🧰 Maintenance mode active—public commands paused.", None
+        return "⌯⌲ 𝗕𝗼𝘁 𝗶𝘀 𝗶𝗻 𝗺𝗮𝗶𝗻𝘁𝗲𝗻𝗮𝗻𝗰𝗲 𝗺𝗼𝗱𝗲; 𝗽𝗹𝗲𝗮𝘀𝗲 𝘁𝗿𝘆 𝗮𝗴𝗮𝗶𝗻 𝗹𝗮𝘁𝗲𝗿 🧰", None
     if cmd in ("sync", "kick", "kinactive"):
         if is_admin_command_paused():
             return None, None
@@ -1779,8 +1857,8 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "This command is Staff only 🛡️\n⌯⌲ Go fill out the adminship form first", None
         ok, info = queue_inactive_auto_kick(bypass_member_threshold=True, reason="manual_kinactive")
         if not ok:
-            return f"⚠️ {info}", None
-        return f"🧹 Queued inactive batch kick ({info}).", None
+            return f"🚨 {info}", None
+        return f"🧹 𝗞𝗶𝗰𝗸𝗶𝗻𝗴 𝗶𝗻𝗮𝗰𝘁𝗶𝘃𝗲𝘀 𝗳𝗿𝗼𝗺 𝗚𝗖 ({info}).", None
     if cmd == "setqt":
         if not is_admin(sender):
             return None, None
@@ -1797,7 +1875,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             for l in legs
         )
         return f"📌 Quest saved: {summary}", None
-    if cmd in ("hiq", "helpquest", "dq"):
+    if cmd in ("hiq", "dq"):
         if arg:
             return syntax_reply(f"!{cmd}", "Create today's daily quest games and resigns(play only if not forfeit within 20sec)."), None
         q = cfg.get("daily_quest")
@@ -1814,7 +1892,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return random.choice(QUEST_COOLDOWN_REPLIES).format(secs=int(q_cooldown - elapsed) + 1), None
         ok, used, qlim = check_and_consume_quest_limit(sender)
         if not ok:
-            return f"🛑 {sender} hit daily quest cap ({qlim}/{qlim}). Resets 5:30 AM IST.", None
+            return f"🛑 {sender} 𝗵𝗶𝘁 𝗱𝗮𝗶𝗹𝘆 𝗾𝘂𝗲𝘀𝘁 𝗹𝗶𝗺𝗶𝘁 ({qlim}/{qlim}). 𝗥𝗲𝘀𝗲𝘁𝘀 𝟱:𝟯𝟬𝗔𝗠 𝗜𝗦𝗧.", None
         last_quest_run_ts = time.time()
         batch_items = []
         for l in gc_legs:
@@ -1840,7 +1918,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if arg and not target:
             return syntax_reply("!limit [@username]", "Checks remaining daily AI credits and bench timer."), None
         used, cd = get_user_ai_usage(target), get_ai_cooldown_remaining(target)
-        bench = f"⌯⌲ Banned until ~{max(1, cd // 60)}m" if cd > 0 else ""
+        bench = f"⌯⌲ 𝗕𝗮𝗻𝗻𝗲𝗱 𝘂𝗻𝘁𝗶𝗹 ~{max(1, cd // 60)}𝗺" if cd > 0 else ""
         return f"{target} has used {used}/{ai_limit} AI credits 🤖 ({max(0, ai_limit - used)} left, resets 1:30PM IST)\n{bench}", None
     if cmd == "toplw":
         if arg:
@@ -1881,16 +1959,18 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         target, reason, err = parse_report_args(arg)
         if err:
             return err, None
+        if not is_known_member_username(target):
+            return f"🕵️ @{target} isn't in our members database. Use a real GC username.", None
         if target.lower() == sender.lower():
             return "Filing report on yourself won't move the needle 🪞", None
         if target.lower() in ("atxbot", "xai"):
             return "Self-reporting rejected; I keep my own receipts 🤖 ", None
         ok, used, rlim = check_and_consume_report_limit(sender)
         if not ok:
-            return f"🛑 Daily report quota full ({rlim}/{rlim}). Resets 5:30 AM IST.", None
+            return f"🛑 𝗗𝗮𝗶𝗹𝘆 𝗿𝗲𝗽𝗼𝗿𝘁 𝗾𝘂𝗼𝘁𝗮 𝗳𝘂𝗹𝗹 ({rlim}/{rlim}). 𝗥𝗲𝘀𝗲𝘁𝘀 𝟱:𝟯𝟬𝗔𝗠 𝗜𝗦𝗧.", None
         rid, now = next_report_id(), time.time()
         reports_col.insert_one({"_id": rid, "report_id": rid, "reported_by": sender, "reported_against": target, "reason": reason, "status": "pending", "admin_note": "", "handled_by": "", "created_at": now, "updated_at": now})
-        return f"🗂️ Logged {rid} against @{target} [You have used {used}/{rlim}]\n\n💡 Track by: !myreport {rid}", None
+        return f"🗂️ Logged {rid} against @{target} [You have used {used}/{rlim}]\n\n💡 𝗧𝗿𝗮𝗰𝗸 𝗯𝘆: !myreport {rid}", None
     if cmd == "myreport":
         if reports_col is None:
             return "Blame owner and try again.", None
@@ -1902,12 +1982,12 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         st_label, st_emoji, _ = REPORT_STATUS_META.get(doc.get("status", "pending"), ("Pending", "⏳", "warn"))
         note = (doc.get("admin_note") or "").strip()
         note_line = f"\n🛡️ {note} 📝" if note else ""
-        return f"🗂️ {doc['report_id']} (@{doc['reported_against']})\n⌯⌲ Status: {st_emoji} {st_label} {note_line}", None
+        return f"🗂️ {doc['report_id']} (against @{doc['reported_against']})\n⌯⌲ 𝗦𝘁𝗮𝘁𝘂𝘀: {st_emoji} {st_label} {note_line}", None
     if cmd == "review":
         if not is_admin(sender):
             return "This command is Staff only 🛡️\nLook at yourself first 🤗", None
         c = get_report_counts()
-        return f"🗂️ Total Filed Reports: {c['total']}\n\nSolved: {c['solved']} 🛡️ Pending: {c['pending']} 🛡️ Taking Action: {c['taking_action']} 🛡️ Useless: {c['useless']}", None
+        return f"🗂️ 𝗧𝗼𝘁𝗮𝗹 𝗙𝗶𝗹𝗲𝗱 𝗥𝗲𝗽𝗼𝗿𝘁𝘀: {c['total']}\n\𝗦𝗼𝗹𝘃𝗲𝗱: {c['solved']} 🛡️ 𝗣𝗲𝗻𝗱𝗶𝗻𝗴: {c['pending']} 🛡️ 𝗧𝗮𝗸𝗶𝗻𝗴 𝗔𝗰𝘁𝗶𝗼𝗻: {c['taking_action']} 🛡️ 𝗨𝘀𝗲𝗹𝗲𝘀𝘀: {c['useless']}", None
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd in ("help", "h"):
@@ -1918,12 +1998,16 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
             return syntax_reply("!roast [@username]", "Delivers a funny, witty roast of you or a single user."), None
+        if arg and not is_known_member_username(target):
+            return f"🕵️ @{target} 𝗶𝘀𝗻'𝘁 𝗶𝗻 𝗼𝘂𝗿 𝗺𝗲𝗺𝗯𝗲𝗿𝘀. 𝗣𝗶𝗰𝗸 𝘀𝗼𝗺𝗲𝗼𝗻𝗲 𝗳𝗿𝗼𝗺 𝘁𝗵𝗲 𝗚𝗖 𝗹𝗶𝘀𝘁 𝗼𝗿 𝗼𝗹𝗱 𝗺𝗲𝗺𝗯𝗲𝗿𝘀.", None
         return ask_gemini(sender, f"Deliver a funny, witty roast of '{target}'."), None
     if cmd == "ship":
         names = [n.lstrip("@") for n in re.split(r"\s+", arg) if n]
         if len(names) != 2:
             return syntax_reply("!ship @user1 @user2", "Calculates a playful compatibility score for two users."), None
         a, b = names[0], names[1]
+        if not (is_known_member_username(a) and is_known_member_username(b)):
+            return "🕵️ 𝗕𝗼𝘁𝗵 𝘂𝘀𝗲𝗿𝘀 𝗺𝘂𝘀𝘁 𝗲𝘅𝗶𝘀𝘁 𝗶𝗻 𝗚𝗖 𝗼𝗿 𝘀𝗼𝗺𝗲𝗼𝗻𝗲 𝘄𝗵𝗼 𝘂𝘀𝗲𝗱 𝘁𝗼 𝗯𝗲 𝘁𝗵𝗲 𝗽𝗮𝗿𝘁 𝗼𝗳 𝗚𝗖.", None
         score = sum(ord(c) * (i + 1) for i, c in enumerate("".join(sorted([a.lower(), b.lower()])))) % 101
         vibe = SHIP_VIBES[0] if score == 0 else SHIP_VIBES[(score - 1) // 5 + 1]
         return f"{a} 💞 {b} = {score}% 😍💌💘💝\n𝗧𝗵𝗲 𝗩𝗶𝗯𝗲: {vibe}", None
@@ -1931,6 +2015,8 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
             return syntax_reply("!rizz [@username]", "Drops a single smooth flirt or pick-up line for that one user."), None
+        if arg and not is_known_member_username(target):
+            return f"🕵️ @{target} 𝗶𝘀𝗻'𝘁 𝗶𝗻 𝗼𝘂𝗿 𝗺𝗲𝗺𝗯𝗲𝗿𝘀. 𝗣𝗶𝗰𝗸 𝘀𝗼𝗺𝗲𝗼𝗻𝗲 𝗳𝗿𝗼𝗺 𝘁𝗵𝗲 𝗚𝗖 𝗹𝗶𝘀𝘁 𝗼𝗿 𝗼𝗹𝗱 𝗺𝗲𝗺𝗯𝗲𝗿𝘀.", None
         vibe_angles = [
             "warm late-night confession",
             "soft slow-burn compliment",
@@ -2020,11 +2106,11 @@ def kick_result(payload: KickResultPayload, x_bot_secret: str = Header(default="
             user_lang_seen_hashes.pop(key, None)
         if payload.announce_on_success:
             if payload.reason == "link_spam":
-                msg = f"⌯⌲ {username} has been kicked from the GC for repeatedly sending links 😠"
+                msg = f"⌯⌲ {username} 𝗵𝗮𝘀 𝗯𝗲𝗲𝗻 𝗸𝗶𝗰𝗸𝗲𝗱 𝗳𝗿𝗼𝗺 𝘁𝗵𝗲 𝗚𝗖 𝗳𝗼𝗿 𝗿𝗲𝗽𝗲𝗮𝘁𝗲𝗱𝗹𝘆 𝘀𝗲𝗻𝗱𝗶𝗻𝗴 𝗹𝗶𝗻𝗸𝘀 😠"
             elif payload.reason == "lang_spam":
-                msg = f"⌯⌲ {username} has been kicked from the GC for repeated using other language 💀"
+                msg = f"⌯⌲ {username} 𝗵𝗮𝘀 𝗯𝗲𝗲𝗻 𝗸𝗶𝗰𝗸𝗲𝗱 𝗳𝗿𝗼𝗺 𝘁𝗵𝗲 𝗚𝗖 𝗳𝗼𝗿 𝗿𝗲𝗽𝗲𝗮𝘁𝗲𝗱𝗹𝘆 𝘂𝘀𝗶𝗻𝗴 𝗼𝘁𝗵𝗲𝗿 𝗹𝗮𝗻𝗴𝘂𝗮𝗴𝗲 💀"
             else:
-                msg = f"⌯⌲ {username} has been removed from the GC ✅"
+                msg = f"⌯⌲ {username} 𝗵𝗮𝘀 𝗯𝗲𝗲𝗻 𝗿𝗲𝗺𝗼𝘃𝗲𝗱 𝗳𝗿𝗼𝗺 𝘁𝗵𝗲 𝗚𝗖. 𝗕𝗲 𝗮𝗰𝘁𝗶𝘃𝗲 𝗮𝗻𝗱 𝗳𝗼𝗹𝗹𝗼𝘄 𝗿𝘂𝗹𝗲𝘀."
             enqueue_dashboard_action({"type": "announce", "messages": paginate_reply(msg, use_prefix=False)})
         return {"status": "kicked", "username": username}
 
