@@ -719,7 +719,7 @@ def maybe_schedule_hourly_game():
         if cfg.get("auto_kick_last_week") != week_kick_id:
             ok, info = queue_inactive_auto_kick(
                 bypass_member_threshold=False,
-                reason="Auto-kick Inactives",
+                reason="Inactives",
             )
             print(f"[AUTO_KICK] scheduled={ok} info={info}", flush=True)
             if ok:
