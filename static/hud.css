@@ -76,7 +76,6 @@ body {
   overflow-x: clip;
 }
 
-/* Crisp light-touch scanlines so colors stay vivid */
 body::after {
   content: "";
   position: fixed;
@@ -152,7 +151,6 @@ body::after {
   animation: roboReveal 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Boot Loader */
 .boot-loader {
   position: fixed;
   inset: 0;
@@ -212,7 +210,6 @@ body::after {
   animation: scanBar 0.95s ease-in-out infinite;
 }
 
-/* Inline Busy Bar */
 .busy-bar {
   height: 3px;
   width: 100%;
@@ -255,6 +252,14 @@ body::after {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+@media (min-width: 881px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
+  }
 }
 
 .brand {
@@ -329,6 +334,7 @@ body::after {
   font-weight: 800;
 }
 
+/* Desktop audio dock stays fixed at bottom of sidebar */
 .audio-dock {
   margin-top: auto;
   padding-top: 10px;
@@ -344,7 +350,7 @@ body::after {
   justify-content: space-between;
   background: var(--card-2);
   color: var(--hud-gold);
-  border: 1px solid var(--gold-line);
+  border: 1.5px solid var(--gold-line);
   clip-path: var(--btn-cut);
   padding: 9px 11px;
   font-family: "JetBrains Mono", monospace;
@@ -361,9 +367,12 @@ body::after {
   color: var(--hud-red);
   border-color: var(--crimson-line);
 }
+.audio-sub {
+  display: none;
+}
 
 .main {
-  padding: 14px 14px 64px;
+  padding: 14px 14px 72px;
   max-width: 1240px;
   width: 100%;
   min-width: 0;
@@ -452,7 +461,7 @@ select:focus {
   box-shadow: 0 0 20px rgba(255, 214, 70, 0.25);
 }
 .kpi::before {
-  content: "💎";
+  content: "◈";
   position: absolute;
   right: 12px;
   top: 9px;
@@ -859,6 +868,7 @@ th.sticky-col {
   display: none !important;
 }
 
+/* Mobile: circular fixed sound button; desktop stays docked inside sidebar */
 @media (max-width: 880px) {
   .layout:not(.locked) {
     grid-template-columns: minmax(0, 1fr);
@@ -893,14 +903,29 @@ th.sticky-col {
     font-size: 0.68rem;
   }
   .audio-dock {
+    position: fixed;
+    right: 14px;
+    bottom: max(16px, env(safe-area-inset-bottom));
     margin-top: 0;
     padding-top: 0;
     border-top: none;
-    flex-shrink: 0;
+    z-index: 95;
   }
   .audio-btn {
-    width: auto;
-    padding: 8px 10px;
-    min-height: 36px;
+    width: 48px;
+    height: 48px;
+    min-height: 48px;
+    padding: 0;
+    border-radius: 50%;
+    clip-path: none;
+    justify-content: center;
+    background: #1d1712;
+    box-shadow: 0 0 20px rgba(77, 255, 150, 0.35);
+  }
+  .audio-btn.muted {
+    box-shadow: 0 0 18px rgba(255, 68, 92, 0.35);
+  }
+  .audio-label {
+    display: none;
   }
 }
