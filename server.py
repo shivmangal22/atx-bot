@@ -272,10 +272,10 @@ def format_reset_eta(hour_ist: int, minute_ist: int = 0) -> str:
     total_mins = max(1, int((target - now).total_seconds() + 59) // 60)
     hrs, mins = divmod(total_mins, 60)
     if hrs and mins:
-        return f"{hrs}𝗵 {mins}𝗺"
+        return f"{hrs}h {mins}m"
     if hrs:
-        return f"{hrs}𝗵"
-    return f"{mins}𝗺"
+        return f"{hrs}h"
+    return f"{mins}m"
 
 
 def plato_sort_key(name: str) -> tuple:
