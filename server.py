@@ -1385,7 +1385,7 @@ def format_last_week_top10_message(snapshot: dict | None, announce: bool = False
         return "⌯⌲ 𝗡𝗼 𝗿𝗲𝗰𝗼𝗿𝗱 𝗼𝗳 𝗧𝗼𝗽 𝟭𝟬 𝗳𝗿𝗼𝗺 𝗹𝗮𝘀𝘁 𝘄𝗲𝗲𝗸 𝘆𝗲𝘁 📭"
     window = snapshot.get("window_label") or "Previous Week"
     board = " ◈ ".join(f"{e.get('rank', i)}. {e['username']}({e['weekly_msgs']})" for i, e in enumerate(snapshot["entries"][:10], 1))
-    return f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n\n{board}" if announce else f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n\nn{board}"
+    return f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n\n{board}" if announce else f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n\n{board}"
 
 
 def _queue_weekly_top10_announcement(snapshot: dict):
