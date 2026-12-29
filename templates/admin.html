@@ -68,8 +68,7 @@
                             <button class="btn btn-ghost" type="button" id="actSync">Sync Members List</button>
                             <button class="btn btn-r" type="button" id="actResetWk">Reset Weekly Counter</button>
                         </div>
-                        <button class="btn btn-r" type="button" id="actKickInactive" style="width:100%">Kick Inactive
-                            (17-20)</button>
+                        <button class="btn btn-r" type="button" id="actKickInactive" style="width:100%">Kick Inactives</button>
                     </div>
 
                     <div class="grid-2">
@@ -112,7 +111,7 @@
                                         <option value="nogc">Not in GC</option>
                                         <option value="gc">In GC</option>
                                     </select></div>
-                                <div><label class="field-lbl" for="qCnt2">Games 2</label><input id="qCnt2" type="number"
+                                <div><label class="field-lbl" for="qCnt2">No. of Games</label><input id="qCnt2" type="number"
                                         value="1" min="1" max="5"></div>
                                 <div><label class="field-lbl" for="qMin2">Min P 2</label><input id="qMin2" type="number"
                                         placeholder="Min Players"></div>
@@ -137,7 +136,7 @@
                                 </select></div>
                             <div class="grow"><label class="field-lbl" for="hrOverride">Change Game</label><select
                                     id="hrOverride">
-                                    <option value="">Daily Random Pool</option>
+                                    <option value="">Games List</option>
                                 </select></div>
                             <div style="align-self:flex-end"><button class="btn" type="button" id="btnSaveHr">Save
                                     Hourly</button></div>
@@ -248,11 +247,11 @@
                                     <h2>Reports</h2>
                                     <p id="rptMeta">0 total</p>
                                 </div><select id="rptFilter" style="width:136px">
-                                    <option value="all">All</option>
                                     <option value="pending">Pending</option>
-                                    <option value="taking_action">Acting</option>
-                                    <option value="solved">Solved</option>
+                                    <option value="all">All</option>
                                     <option value="useless">Fun</option>
+                                    <option value="solved">Solved</option>
+                                    <option value="taking_action">Acting</option>
                                 </select>
                             </div>
                             <div class="list-stack" id="rptList"></div>
@@ -356,7 +355,7 @@
                         </div>
                         <div class="cmd-grid">
                             <div class="cmd-card staff"><code>!setqt &lt;game&gt; &lt;1-5&gt; [minP] [nogc]</code>
-                                <p>Sets or clears today's quest (supports <code>| game2 ...</code>).</p>
+                                <p>Sets or clears today's quest (Use <code>| game2 ...</code> in case of two different games).</p>
                             </div>
                             <div class="cmd-card staff"><code>!kinactive</code>
                                 <p>Queues batch auto-kick for 17-20 inactive members.</p>
