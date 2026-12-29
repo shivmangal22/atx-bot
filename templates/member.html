@@ -16,7 +16,7 @@
 <body>
     <div class="boot-loader" id="bootLoader">
         <div class="boot-box">
-            <div class="boot-title">XAI // CORE INIT</div>
+            <div class="boot-title">XAI ⌯⌲ CORE INIT</div>
             <div class="boot-sub">Calibrating soil-gold telemetry...</div>
             <div class="boot-track">
                 <div class="boot-fill"></div>
@@ -33,7 +33,7 @@
             <button class="nav-btn active" type="button" data-view="overview">Overview</button>
             <button class="nav-btn" type="button" data-view="commands">Commands</button>
             <div class="audio-dock">
-                <button class="audio-btn muted" type="button" id="btnAudio"><span>♪ SYNTH:
+                <button class="audio-btn muted" type="button" id="btnAudio"><span>♪ :
                         OFF</span><span>PLAY</span></button>
             </div>
         </aside>
@@ -332,84 +332,101 @@
         })();
 
         const RoboAudio = (() => {
-            let ctx = null, master = null, ambientGain = null, timer = null, playing = false, step = 0;
-            const notes = [110, 146.83, 164.81, 220, 196, 146.83]; // Calm D/A minor hacker pulse
+            let ctx = null, master = null, bus = null, timer = null, playing = false, step = 0;
+            // Calm D-minor 9th / F-maj7 hacker progression (Hz)
+            const chords = [
+                [146.83, 220.00, 261.63, 329.63], // Dm9
+                [174.61, 220.00, 261.63, 349.23], // Fmaj7
+                [130.81, 196.00, 246.94, 329.63], // Cmaj7
+                [110.00, 164.81, 220.00, 261.63], // Am7
+            ];
+            const arp = [0, 2, 1, 3, 2, 1];
             function ensureCtx() {
                 if (ctx) return true;
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (!AC) return false;
                 ctx = new AC();
                 master = ctx.createGain();
-                master.gain.value = 0.24;
-                master.connect(ctx.destination);
-                ambientGain = ctx.createGain();
-                ambientGain.gain.value = 0.16;
-                const filter = ctx.createBiquadFilter();
-                filter.type = 'lowpass';
-                filter.frequency.value = 520;
-                ambientGain.connect(filter);
-                filter.connect(master);
+                master.gain.value = 0.28;
+                const comp = ctx.createDynamicsCompressor();
+                comp.threshold.value = -18;
+                comp.ratio.value = 4;
+                master.connect(comp);
+                comp.connect(ctx.destination);
+
+                bus = ctx.createGain();
+                bus.gain.value = 0.22;
+                const lp = ctx.createBiquadFilter();
+                lp.type = 'lowpass';
+                lp.frequency.value = 920;
+                lp.Q.value = 0.7;
+                bus.connect(lp);
+                lp.connect(master);
                 return true;
             }
-            function tickAmbient() {
-                if (!playing || !ctx) return;
-                const now = ctx.currentTime;
-                const freq = notes[step % notes.length];
+            function playVoice(freq, dur, gainPeak, type = 'sine', delay = 0) {
+                const now = ctx.currentTime + delay;
                 const osc = ctx.createOscillator();
                 const g = ctx.createGain();
-                osc.type = 'triangle';
+                osc.type = type;
                 osc.frequency.setValueAtTime(freq, now);
                 g.gain.setValueAtTime(0.0001, now);
-                g.gain.exponentialRampToValueAtTime(0.35, now + 0.14);
-                g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+                g.gain.exponentialRampToValueAtTime(gainPeak, now + 0.08);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
                 osc.connect(g);
-                g.connect(ambientGain);
+                g.connect(bus);
                 osc.start(now);
-                osc.stop(now + 1.5);
-                step++;
-                timer = setTimeout(tickAmbient, 1250);
+                osc.stop(now + dur + 0.04);
             }
-            function startAmbient() {
+            function tick() {
+                if (!playing || !ctx) return;
+                const chordIdx = Math.floor(step / 6) % chords.length;
+                const chord = chords[chordIdx];
+                if (step % 6 === 0) {
+                    playVoice(chord[0] * 0.5, 4.6, 0.26, 'sine');
+                    playVoice(chord[1], 4.4, 0.12, 'triangle');
+                    playVoice(chord[3], 4.4, 0.09, 'sine');
+                }
+                const note = chord[arp[step % arp.length]] * (step % 12 >= 6 ? 1.5 : 1);
+                playVoice(note, 0.62, 0.14, 'triangle');
+                step++;
+                timer = setTimeout(tick, 560);
+            }
+            function toggleAmbient() {
                 if (!ensureCtx()) return;
                 if (ctx.state === 'suspended') ctx.resume();
-                if (playing) return;
-                playing = true;
-                tickAmbient();
+                if (playing) { playing = false; clearTimeout(timer); }
+                else { playing = true; tick(); }
                 syncBtn();
             }
-            function stopAmbient() {
-                playing = false;
-                clearTimeout(timer);
-                syncBtn();
-            }
-            function toggleAmbient() { playing ? stopAmbient() : startAmbient(); }
             function syncBtn() {
                 const b = document.getElementById('btnAudio');
                 if (!b) return;
                 b.classList.toggle('muted', !playing);
-                b.innerHTML = playing ? '<span>♫ SYNTH: ON</span><span>PAUSE</span>' : '<span>♪ SYNTH: OFF</span><span>PLAY</span>';
+                b.title = playing ? 'Pause Synth Music' : 'Play Synth Music';
+                b.innerHTML = playing
+                    ? '<span class="audio-icon">❚❚</span><span class="audio-label">SYNTH: ON</span>'
+                    : '<span class="audio-icon">♪</span><span class="audio-label">SYNTH: OFF</span>';
             }
             function glitchClick(tone = 'green') {
                 if (!ensureCtx() || ctx.state === 'suspended') return;
                 const now = ctx.currentTime;
-                const base = tone === 'red' ? 240 : tone === 'gold' ? 520 : 680;
-                const o1 = ctx.createOscillator();
-                const o2 = ctx.createOscillator();
-                const g = ctx.createGain();
-                o1.type = 'square';
-                o2.type = 'sine';
+                const base = tone === 'red' ? 293.66 : tone === 'gold' ? 587.33 : 880;
+                const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+                o1.type = 'triangle'; o2.type = 'sine';
                 o1.frequency.setValueAtTime(base, now);
-                o1.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.035);
-                o2.frequency.setValueAtTime(base * 2.02, now + 0.015);
+                o1.frequency.exponentialRampToValueAtTime(base * 1.25, now + 0.03);
+                o2.frequency.setValueAtTime(base * 1.5, now + 0.012);
                 g.gain.setValueAtTime(0.0001, now);
-                g.gain.exponentialRampToValueAtTime(0.11, now + 0.008);
-                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+                g.gain.exponentialRampToValueAtTime(0.09, now + 0.007);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
                 o1.connect(g); o2.connect(g); g.connect(master);
-                o1.start(now); o2.start(now + 0.015);
-                o1.stop(now + 0.08); o2.stop(now + 0.085);
+                o1.start(now); o2.start(now + 0.012);
+                o1.stop(now + 0.07); o2.stop(now + 0.075);
             }
             return { toggleAmbient, glitchClick, syncBtn };
         })();
+
     </script>
 </body>
 
