@@ -272,10 +272,10 @@ def format_reset_eta(hour_ist: int, minute_ist: int = 0) -> str:
     total_mins = max(1, int((target - now).total_seconds() + 59) // 60)
     hrs, mins = divmod(total_mins, 60)
     if hrs and mins:
-        return f"{hrs}h {mins}m"
+        return f"{hrs}𝗵 {mins}𝗺"
     if hrs:
-        return f"{hrs}h"
-    return f"{mins}m"
+        return f"{hrs}𝗵"
+    return f"{mins}𝗺"
 
 
 def plato_sort_key(name: str) -> tuple:
@@ -487,7 +487,7 @@ def _ist_seconds_to_next_hour(now_ist: datetime | None = None) -> tuple[str, int
 
 def is_admin_command_paused(now_ist: datetime | None = None) -> bool:
     _, secs_left = _ist_seconds_to_next_hour(now_ist)
-    return secs_left <= 120  # 2m 00s before :00 IST
+    return secs_left <= 180  # 3m 00s before :00 IST
 
 
 def is_user_command_paused(now_ist: datetime | None = None) -> bool:
@@ -554,6 +554,7 @@ def _distribute_targets_by_initial(docs: list[dict], max_total: int = AUTO_KICK_
     picked: list[str] = []
     used_ids: set[str] = set()
 
+    # Strictly max 1 from '_' and max 1 from '0-9'
     for special in ("_", "0-9"):
         pool = buckets.get(special) or []
         if pool and len(picked) < max_total:
@@ -561,6 +562,7 @@ def _distribute_targets_by_initial(docs: list[dict], max_total: int = AUTO_KICK_
             picked.append(chosen["username"])
             used_ids.add(str(chosen["_id"]).lower())
 
+    # Distribute remaining slots across distinct a-z letters (round-robin)
     letters = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if buckets.get(ch)]
     random.shuffle(letters)
     while len(picked) < max_total and letters:
@@ -579,8 +581,13 @@ def _distribute_targets_by_initial(docs: list[dict], max_total: int = AUTO_KICK_
         if not progressed:
             break
 
+    # Backfill ONLY from a-z (never pick extra '_' or '0-9')
     if len(picked) < min(len(docs), max_total):
-        rem = [d for d in docs if str(d["_id"]).lower() not in used_ids]
+        rem = [
+            d for d in docs
+            if str(d["_id"]).lower() not in used_ids
+            and _initial_bucket(str(d.get("username") or "")) not in ("_", "0-9")
+        ]
         random.shuffle(rem)
         for d in rem:
             if len(picked) >= max_total:
@@ -632,6 +639,10 @@ def select_inactive_kick_targets(cfg: dict | None = None, bypass_member_threshol
 
     target_cap = min(len(selected_docs), AUTO_KICK_MAX_BATCH)
     targets = _distribute_targets_by_initial(selected_docs, max_total=target_cap)
+
+    if len(targets) < min(len(lowest_msg_pool), AUTO_KICK_MAX_BATCH):
+        targets = _distribute_targets_by_initial(lowest_msg_pool, max_total=AUTO_KICK_MAX_BATCH)
+
     return targets, f"Selected {len(targets)}/{total_in_gc} (pool={len(inactive_pool)}, 20%={msg_cut}, 25%={join_cut})"
 
 
@@ -706,14 +717,18 @@ def maybe_schedule_hourly_game():
     ):
         week_kick_id = now_ist.strftime("%Y-W%V")
         if cfg.get("auto_kick_last_week") != week_kick_id:
-            res = config_col.update_one(
-                {"_id": "bot_config", "auto_kick_last_week": {"$ne": week_kick_id}},
-                {"$set": {"auto_kick_last_week": week_kick_id}},
+            ok, info = queue_inactive_auto_kick(
+                bypass_member_threshold=False,
+                reason="Auto-kick Inactives",
             )
-            if res.modified_count:
+            print(f"[AUTO_KICK] scheduled={ok} info={info}", flush=True)
+            if ok:
+                config_col.update_one(
+                    {"_id": "bot_config"},
+                    {"$set": {"auto_kick_last_week": week_kick_id}},
+                    upsert=True,
+                )
                 invalidate_config_cache()
-                ok, info = queue_inactive_auto_kick(bypass_member_threshold=False, reason="weekly_tuesday_auto_kick")
-                print(f"[AUTO_KICK] scheduled={ok} info={info}", flush=True)
 
 
 def is_ignored_sender(sender: str) -> bool:
@@ -1350,7 +1365,7 @@ def get_latest_530am_ist() -> float:
 
 def _format_week_window_label(reset_boundary_ts: float) -> str:
     end_dt = datetime.fromtimestamp(reset_boundary_ts, tz=IST)
-    return f"{(end_dt - timedelta(days=7)).strftime('%d %b')} - {end_dt.strftime('%d %b %Y')} (5PM IST)"
+    return f"{(end_dt - timedelta(days=7)).strftime('%d %b')}-{end_dt.strftime('%d %b')}"
 
 
 def _capture_last_week_top10_snapshot(reset_boundary_ts: float, now_ts: float) -> dict:
@@ -1369,8 +1384,8 @@ def format_last_week_top10_message(snapshot: dict | None, announce: bool = False
     if not snapshot or not snapshot.get("entries"):
         return "⌯⌲ 𝗡𝗼 𝗿𝗲𝗰𝗼𝗿𝗱 𝗼𝗳 𝗧𝗼𝗽 𝟭𝟬 𝗳𝗿𝗼𝗺 𝗹𝗮𝘀𝘁 𝘄𝗲𝗲𝗸 𝘆𝗲𝘁 📭"
     window = snapshot.get("window_label") or "Previous Week"
-    board = " ◈ ".join(f"{e.get('rank', i)}. {e['username']} ({e['weekly_msgs']})" for i, e in enumerate(snapshot["entries"][:10], 1))
-    return f"Weekly count reset 🔁\n𝗧𝗼𝗽 𝟭𝟬 ({window}): {board}" if announce else f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n{board}"
+    board = " ◈ ".join(f"{e.get('rank', i)}. {e['username']}({e['weekly_msgs']})" for i, e in enumerate(snapshot["entries"][:10], 1))
+    return f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n\n{board}" if announce else f"𝗧𝗼𝗽 𝟭𝟬 ({window})\n\nn{board}"
 
 
 def _queue_weekly_top10_announcement(snapshot: dict):
@@ -1830,7 +1845,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if any(f"@{a}" in lower for a in BOT_ALIASES) and not text.startswith(PREFIX):
         if is_user_command_paused():
             return None, None
-        return ("⌯⌲ 𝗕𝗼𝘁 𝗶𝘀 𝗶𝗻 𝗺𝗮𝗶𝗻𝘁𝗲𝗻𝗮𝗻𝗰𝗲 𝗺𝗼𝗱𝗲; 𝗽𝗹𝗲𝗮𝘀𝗲 𝘁𝗿𝘆 𝗮𝗴𝗮𝗶𝗻 𝗹𝗮𝘁𝗲𝗿 🧰", None) if (maintenance and not is_admin(sender)) else (ask_gemini(sender, f"Reply directly to {sender}: '{text}'"), None)
+        return (" 𝗕𝗼𝘁 𝗶𝘀 𝗶𝗻 𝗺𝗮𝗶𝗻𝘁𝗲𝗻𝗮𝗻𝗰𝗲 𝗺𝗼𝗱𝗲; 𝗽𝗹𝗲𝗮𝘀𝗲 𝘁𝗿𝘆 𝗮𝗴𝗮𝗶𝗻 𝗹𝗮𝘁𝗲𝗿 🧰", None) if (maintenance and not is_admin(sender)) else (ask_gemini(sender, f"Reply directly to {sender}: '{text}'"), None)
     if not text.startswith(PREFIX):
         return None, None
     body = text[len(PREFIX):].strip()
@@ -1861,7 +1876,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             invalidate_config_cache()
         return f"🪪 {target} added in staff list.", None
     if maintenance and not is_admin(sender):
-        return "⌯⌲ 𝗕𝗼𝘁 𝗶𝘀 𝗶𝗻 𝗺𝗮𝗶𝗻𝘁𝗲𝗻𝗮𝗻𝗰𝗲 𝗺𝗼𝗱𝗲; 𝗽𝗹𝗲𝗮𝘀𝗲 𝘁𝗿𝘆 𝗮𝗴𝗮𝗶𝗻 𝗹𝗮𝘁𝗲𝗿 🧰", None
+        return " 𝗕𝗼𝘁 𝗶𝘀 𝗶𝗻 𝗺𝗮𝗶𝗻𝘁𝗲𝗻𝗮𝗻𝗰𝗲 𝗺𝗼𝗱𝗲; 𝗽𝗹𝗲𝗮𝘀𝗲 𝘁𝗿𝘆 𝗮𝗴𝗮𝗶𝗻 𝗹𝗮𝘁𝗲𝗿 🧰", None
     if cmd in ("sync", "kick", "kinactive"):
         if is_admin_command_paused():
             return None, None
