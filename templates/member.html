@@ -17,7 +17,7 @@
     <div class="boot-loader" id="bootLoader">
         <div class="boot-box">
             <div class="boot-title">XAI ⌯⌲ CORE INIT</div>
-            <div class="boot-sub">Calibrating soil-gold telemetry...</div>
+            <div class="boot-sub">Connecting to ATXBot...</div>
             <div class="boot-track">
                 <div class="boot-fill"></div>
             </div>
@@ -32,10 +32,6 @@
             </div>
             <button class="nav-btn active" type="button" data-view="overview">Overview</button>
             <button class="nav-btn" type="button" data-view="commands">Commands</button>
-            <div class="audio-dock">
-                <button class="audio-btn muted" type="button" id="btnAudio"><span>♪ :
-                        OFF</span><span>PLAY</span></button>
-            </div>
         </aside>
         <main class="main">
             <div class="kpi-row">
@@ -121,8 +117,8 @@
                                         <th class="sticky-col"># Username</th>
                                         <th>Status</th>
                                         <th>Weekly</th>
-                                        <th>Lifetime</th>
-                                        <th>Last Seen</th>
+                                        <th>Total</th>
+                                        <th>LS</th>
                                     </tr>
                                 </thead>
                                 <tbody id="rosterBody"></tbody>
@@ -194,52 +190,46 @@
     <div class="toast hidden" id="toast"></div>
     <script>
         (function () {
-            const RoboAudio = (() => {
-                let ctx = null, master = null, ambientGain = null, timer = null, playing = false, step = 0;
-                const notes = [110, 146.83, 164.81, 220, 196, 146.83];
+            const BOOT_MIN_MS = 3000;
+            const bootStart = Date.now();
+            function hideBootLoader() {
+                const el = document.getElementById('bootLoader');
+                if (!el || el.dataset.scheduled) return;
+                el.dataset.scheduled = '1';
+                const rem = Math.max(0, BOOT_MIN_MS - (Date.now() - bootStart));
+                setTimeout(() => el.classList.add('done'), rem);
+            }
+
+            const RoboClick = (() => {
+                let ctx = null, master = null;
                 function ensureCtx() {
                     if (ctx) return true;
                     const AC = window.AudioContext || window.webkitAudioContext;
                     if (!AC) return false;
                     ctx = new AC();
-                    master = ctx.createGain(); master.gain.value = 0.24; master.connect(ctx.destination);
-                    ambientGain = ctx.createGain(); ambientGain.gain.value = 0.16;
-                    const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 520;
-                    ambientGain.connect(filter); filter.connect(master);
+                    master = ctx.createGain();
+                    master.gain.value = 0.25;
+                    master.connect(ctx.destination);
                     return true;
                 }
-                function tickAmbient() {
-                    if (!playing || !ctx) return;
-                    const now = ctx.currentTime, freq = notes[step % notes.length];
-                    const osc = ctx.createOscillator(), g = ctx.createGain();
-                    osc.type = 'triangle'; osc.frequency.setValueAtTime(freq, now);
-                    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.35, now + 0.14); g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
-                    osc.connect(g); g.connect(ambientGain); osc.start(now); osc.stop(now + 1.5);
-                    step++; timer = setTimeout(tickAmbient, 1250);
-                }
-                function toggleAmbient() {
+                function glitchClick(tone = 'green') {
                     if (!ensureCtx()) return;
                     if (ctx.state === 'suspended') ctx.resume();
-                    if (playing) { playing = false; clearTimeout(timer); }
-                    else { playing = true; tickAmbient(); }
-                    syncBtn();
-                }
-                function syncBtn() {
-                    const b = document.getElementById('btnAudio'); if (!b) return;
-                    b.classList.toggle('muted', !playing);
-                    b.innerHTML = playing ? '<span>♫ SYNTH: ON</span><span>PAUSE</span>' : '<span>♪ SYNTH: OFF</span><span>PLAY</span>';
-                }
-                function glitchClick(tone = 'green') {
-                    if (!ensureCtx() || ctx.state === 'suspended') return;
-                    const now = ctx.currentTime, base = tone === 'red' ? 240 : tone === 'gold' ? 520 : 680;
+                    const now = ctx.currentTime;
+                    const base = tone === 'red' ? 293.66 : tone === 'gold' ? 587.33 : 880;
                     const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
-                    o1.type = 'square'; o2.type = 'sine';
-                    o1.frequency.setValueAtTime(base, now); o1.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.035);
-                    o2.frequency.setValueAtTime(base * 2.02, now + 0.015);
-                    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.11, now + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
-                    o1.connect(g); o2.connect(g); g.connect(master); o1.start(now); o2.start(now + 0.015); o1.stop(now + 0.08); o2.stop(now + 0.085);
+                    o1.type = 'triangle'; o2.type = 'sine';
+                    o1.frequency.setValueAtTime(base, now);
+                    o1.frequency.exponentialRampToValueAtTime(base * 1.25, now + 0.03);
+                    o2.frequency.setValueAtTime(base * 1.5, now + 0.012);
+                    g.gain.setValueAtTime(0.0001, now);
+                    g.gain.exponentialRampToValueAtTime(0.09, now + 0.007);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+                    o1.connect(g); o2.connect(g); g.connect(master);
+                    o1.start(now); o2.start(now + 0.012);
+                    o1.stop(now + 0.07); o2.stop(now + 0.075);
                 }
-                return { toggleAmbient, glitchClick, syncBtn };
+                return { glitchClick };
             })();
 
             const S = { data: { members: [], last_week_top10: null, daily_7d: [] } };
@@ -247,7 +237,7 @@
             const ago = ts => { if (!ts) return 'never'; const d = Math.floor(Date.now() / 1000 - ts); return d < 60 ? d + 's' : d < 3600 ? Math.floor(d / 60) + 'm' : d < 86400 ? Math.floor(d / 3600) + 'h' : Math.floor(d / 86400) + 'd'; };
             function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.remove('hidden'); clearTimeout(window._tt); window._tt = setTimeout(() => el.classList.add('hidden'), 2400); }
             function showView(name) {
-                RoboAudio.glitchClick('gold');
+                RoboClick.glitchClick('gold');
                 document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
                 ['overview', 'commands'].forEach(v => {
                     const sec = document.getElementById('view-' + v);
@@ -314,119 +304,20 @@
                     document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = outCnt;
                     drawLineChart(d.daily_7d || []); drawDonut(act24, inGc.length - act24, outCnt); paintRoster(); paintArchive();
                 } catch { toast('Sync failed'); }
-                finally { busy.classList.add('hidden'); document.getElementById('bootLoader').classList.add('done'); }
+                finally { busy.classList.add('hidden'); hideBootLoader(); }
             }
-            document.getElementById('btnAudio').addEventListener('click', () => { RoboAudio.toggleAmbient(); RoboAudio.glitchClick('gold'); });
             document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
-            document.getElementById('btnRefresh').addEventListener('click', () => { RoboAudio.glitchClick('green'); syncAll(); });
+            document.getElementById('btnRefresh').addEventListener('click', () => { RoboClick.glitchClick('green'); syncAll(); });
             document.getElementById('qSearch').addEventListener('input', paintRoster);
-            document.getElementById('qFilter').addEventListener('change', () => { RoboAudio.glitchClick('gold'); paintRoster(); });
+            document.getElementById('qFilter').addEventListener('change', () => { RoboClick.glitchClick('gold'); paintRoster(); });
             document.getElementById('btnCopyArch').addEventListener('click', () => {
-                RoboAudio.glitchClick('green');
+                RoboClick.glitchClick('green');
                 const entries = (S.data.last_week_top10 && S.data.last_week_top10.entries) ? S.data.last_week_top10.entries : [];
                 if (!entries.length) return toast('Empty');
                 navigator.clipboard.writeText(entries.map((e, i) => (i + 1) + '. ' + e.username + ' (' + e.weekly_msgs + ')').join(' ◈ ')).then(() => toast('Copied'));
             });
-            RoboAudio.syncBtn();
             syncAll(); setInterval(syncAll, 15000);
         })();
-
-        const RoboAudio = (() => {
-            let ctx = null, master = null, bus = null, timer = null, playing = false, step = 0;
-            // Calm D-minor 9th / F-maj7 hacker progression (Hz)
-            const chords = [
-                [146.83, 220.00, 261.63, 329.63], // Dm9
-                [174.61, 220.00, 261.63, 349.23], // Fmaj7
-                [130.81, 196.00, 246.94, 329.63], // Cmaj7
-                [110.00, 164.81, 220.00, 261.63], // Am7
-            ];
-            const arp = [0, 2, 1, 3, 2, 1];
-            function ensureCtx() {
-                if (ctx) return true;
-                const AC = window.AudioContext || window.webkitAudioContext;
-                if (!AC) return false;
-                ctx = new AC();
-                master = ctx.createGain();
-                master.gain.value = 0.28;
-                const comp = ctx.createDynamicsCompressor();
-                comp.threshold.value = -18;
-                comp.ratio.value = 4;
-                master.connect(comp);
-                comp.connect(ctx.destination);
-
-                bus = ctx.createGain();
-                bus.gain.value = 0.22;
-                const lp = ctx.createBiquadFilter();
-                lp.type = 'lowpass';
-                lp.frequency.value = 920;
-                lp.Q.value = 0.7;
-                bus.connect(lp);
-                lp.connect(master);
-                return true;
-            }
-            function playVoice(freq, dur, gainPeak, type = 'sine', delay = 0) {
-                const now = ctx.currentTime + delay;
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = type;
-                osc.frequency.setValueAtTime(freq, now);
-                g.gain.setValueAtTime(0.0001, now);
-                g.gain.exponentialRampToValueAtTime(gainPeak, now + 0.08);
-                g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-                osc.connect(g);
-                g.connect(bus);
-                osc.start(now);
-                osc.stop(now + dur + 0.04);
-            }
-            function tick() {
-                if (!playing || !ctx) return;
-                const chordIdx = Math.floor(step / 6) % chords.length;
-                const chord = chords[chordIdx];
-                if (step % 6 === 0) {
-                    playVoice(chord[0] * 0.5, 4.6, 0.26, 'sine');
-                    playVoice(chord[1], 4.4, 0.12, 'triangle');
-                    playVoice(chord[3], 4.4, 0.09, 'sine');
-                }
-                const note = chord[arp[step % arp.length]] * (step % 12 >= 6 ? 1.5 : 1);
-                playVoice(note, 0.62, 0.14, 'triangle');
-                step++;
-                timer = setTimeout(tick, 560);
-            }
-            function toggleAmbient() {
-                if (!ensureCtx()) return;
-                if (ctx.state === 'suspended') ctx.resume();
-                if (playing) { playing = false; clearTimeout(timer); }
-                else { playing = true; tick(); }
-                syncBtn();
-            }
-            function syncBtn() {
-                const b = document.getElementById('btnAudio');
-                if (!b) return;
-                b.classList.toggle('muted', !playing);
-                b.title = playing ? 'Pause Synth Music' : 'Play Synth Music';
-                b.innerHTML = playing
-                    ? '<span class="audio-icon">❚❚</span><span class="audio-label">SYNTH: ON</span>'
-                    : '<span class="audio-icon">♪</span><span class="audio-label">SYNTH: OFF</span>';
-            }
-            function glitchClick(tone = 'green') {
-                if (!ensureCtx() || ctx.state === 'suspended') return;
-                const now = ctx.currentTime;
-                const base = tone === 'red' ? 293.66 : tone === 'gold' ? 587.33 : 880;
-                const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
-                o1.type = 'triangle'; o2.type = 'sine';
-                o1.frequency.setValueAtTime(base, now);
-                o1.frequency.exponentialRampToValueAtTime(base * 1.25, now + 0.03);
-                o2.frequency.setValueAtTime(base * 1.5, now + 0.012);
-                g.gain.setValueAtTime(0.0001, now);
-                g.gain.exponentialRampToValueAtTime(0.09, now + 0.007);
-                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
-                o1.connect(g); o2.connect(g); g.connect(master);
-                o1.start(now); o2.start(now + 0.012);
-                o1.stop(now + 0.07); o2.stop(now + 0.075);
-            }
-            return { toggleAmbient, glitchClick, syncBtn };
-        })();
-
     </script>
 </body>
 
