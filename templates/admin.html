@@ -17,7 +17,7 @@
     <div class="boot-loader" id="bootLoader">
         <div class="boot-box">
             <div class="boot-title">XAI ⌯⌲ ROOT CONSOLE</div>
-            <div class="boot-sub">Verifying clearance &amp; audio bus...</div>
+            <div class="boot-sub">Verifying clearance &amp; connecting to ATXBot...</div>
             <div class="boot-track">
                 <div class="boot-fill"></div>
             </div>
@@ -32,11 +32,7 @@
             </div>
             <button class="nav-btn active" type="button" data-view="ops">Operations</button>
             <button class="nav-btn" type="button" data-view="roster">Lists</button>
-            <button class="nav-btn" type="button" data-view="commands">Staff Cmds</button>
-            <div class="audio-dock">
-                <button class="audio-btn muted" type="button" id="btnAudio"><span>♪ :
-                        OFF</span><span>PLAY</span></button>
-            </div>
+            <button class="nav-btn" type="button" data-view="commands">Cmds</button>
         </aside>
         <main class="main" id="mainWrap">
             <div class="card" id="authBox" style="max-width:420px;width:100%;margin:0 auto">
@@ -88,9 +84,9 @@
                         <div class="grid-2" style="margin-bottom:8px">
                             <button class="btn btn-ghost" type="button" id="actSync">Sync Members List</button>
                             <button class="btn btn-r" type="button" id="actResetWk">Reset Weekly Counter</button>
+                            <button class="btn btn-r" type="button" id="actKickInactive" style="width:100%">Kick
+                                Inactives</button>
                         </div>
-                        <button class="btn btn-r" type="button" id="actKickInactive" style="width:100%">Kick
-                            Inactives</button>
                     </div>
 
                     <div class="grid-2">
@@ -127,15 +123,15 @@
                                         placeholder="Min Players"></div>
                             </div>
                             <div class="grid-4" style="margin-bottom:8px">
-                                <div><label class="field-lbl" for="qGame2">Game 2 (Opt)</label><input id="qGame2"
+                                <div><label class="field-lbl" for="qGame2">Game (2) (Opt)</label><input id="qGame2"
                                         placeholder="Optional"></div>
-                                <div><label class="field-lbl" for="qGc2">Scope 2</label><select id="qGc2">
+                                <div><label class="field-lbl" for="qGc2">Scope (2)</label><select id="qGc2">
                                         <option value="nogc">Not in GC</option>
                                         <option value="gc">In GC</option>
                                     </select></div>
-                                <div><label class="field-lbl" for="qCnt2">No. of Games</label><input id="qCnt2"
+                                <div><label class="field-lbl" for="qCnt2">No. of Games (2)</label><input id="qCnt2"
                                         type="number" value="1" min="1" max="5"></div>
-                                <div><label class="field-lbl" for="qMin2">Min P 2</label><input id="qMin2" type="number"
+                                <div><label class="field-lbl" for="qMin2">Min P (2)</label><input id="qMin2" type="number"
                                         placeholder="Min Players"></div>
                             </div>
                             <div class="row"><button class="btn" type="button" id="btnSaveQ">Save Quest</button><button
@@ -241,12 +237,12 @@
                                     placeholder="Blank = all users"></div>
                             <div class="grow"><label class="field-lbl" for="rstKind">Quota Type</label><select
                                     id="rstKind">
-                                    <option value="all">All</option>
-                                    <option value="rateprofile">Theme (6h)</option>
-                                    <option value="ai">AI</option>
                                     <option value="quest">Quest</option>
-                                    <option value="report">Reports</option>
                                     <option value="links">Link Warns</option>
+                                    <option value="report">Reports</option>
+                                    <option value="ai">AI</option>
+                                    <option value="rateprofile">Theme (6h)</option>
+                                    <option value="all">All</option>
                                 </select></div>
                             <div style="align-self:flex-end"><button class="btn btn-g" type="button"
                                     id="btnRst">Reset</button></div>
@@ -309,10 +305,10 @@
                                         <th class="sticky-col"># Username</th>
                                         <th>Status</th>
                                         <th>Weekly</th>
-                                        <th>Lifetime</th>
+                                        <th>Total</th>
                                         <th>Flags</th>
                                         <th>Link Warns</th>
-                                        <th>Last Seen</th>
+                                        <th>LS</th>
                                         <th>Action</th>
                                     </tr>
                                 </thead>
@@ -419,52 +415,46 @@
     <div class="toast hidden" id="toast"></div>
     <script>
         (function () {
-            const RoboAudio = (() => {
-                let ctx = null, master = null, ambientGain = null, timer = null, playing = false, step = 0;
-                const notes = [110, 146.83, 164.81, 220, 196, 146.83];
+            const BOOT_MIN_MS = 3000;
+            const bootStart = Date.now();
+            function hideBootLoader() {
+                const el = document.getElementById('bootLoader');
+                if (!el || el.dataset.scheduled) return;
+                el.dataset.scheduled = '1';
+                const rem = Math.max(0, BOOT_MIN_MS - (Date.now() - bootStart));
+                setTimeout(() => el.classList.add('done'), rem);
+            }
+
+            const RoboClick = (() => {
+                let ctx = null, master = null;
                 function ensureCtx() {
                     if (ctx) return true;
                     const AC = window.AudioContext || window.webkitAudioContext;
                     if (!AC) return false;
                     ctx = new AC();
-                    master = ctx.createGain(); master.gain.value = 0.24; master.connect(ctx.destination);
-                    ambientGain = ctx.createGain(); ambientGain.gain.value = 0.16;
-                    const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 520;
-                    ambientGain.connect(filter); filter.connect(master);
+                    master = ctx.createGain();
+                    master.gain.value = 0.25;
+                    master.connect(ctx.destination);
                     return true;
                 }
-                function tickAmbient() {
-                    if (!playing || !ctx) return;
-                    const now = ctx.currentTime, freq = notes[step % notes.length];
-                    const osc = ctx.createOscillator(), g = ctx.createGain();
-                    osc.type = 'triangle'; osc.frequency.setValueAtTime(freq, now);
-                    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.35, now + 0.14); g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
-                    osc.connect(g); g.connect(ambientGain); osc.start(now); osc.stop(now + 1.5);
-                    step++; timer = setTimeout(tickAmbient, 1250);
-                }
-                function toggleAmbient() {
+                function glitchClick(tone = 'green') {
                     if (!ensureCtx()) return;
                     if (ctx.state === 'suspended') ctx.resume();
-                    if (playing) { playing = false; clearTimeout(timer); }
-                    else { playing = true; tickAmbient(); }
-                    syncBtn();
-                }
-                function syncBtn() {
-                    const b = document.getElementById('btnAudio'); if (!b) return;
-                    b.classList.toggle('muted', !playing);
-                    b.innerHTML = playing ? '<span>♫ SYNTH: ON</span><span>PAUSE</span>' : '<span>♪ SYNTH: OFF</span><span>PLAY</span>';
-                }
-                function glitchClick(tone = 'green') {
-                    if (!ensureCtx() || ctx.state === 'suspended') return;
-                    const now = ctx.currentTime, base = tone === 'red' ? 240 : tone === 'gold' ? 520 : 680;
+                    const now = ctx.currentTime;
+                    const base = tone === 'red' ? 293.66 : tone === 'gold' ? 587.33 : 880;
                     const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
-                    o1.type = 'square'; o2.type = 'sine';
-                    o1.frequency.setValueAtTime(base, now); o1.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.035);
-                    o2.frequency.setValueAtTime(base * 2.02, now + 0.015);
-                    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.11, now + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
-                    o1.connect(g); o2.connect(g); g.connect(master); o1.start(now); o2.start(now + 0.015); o1.stop(now + 0.08); o2.stop(now + 0.085);
+                    o1.type = 'triangle'; o2.type = 'sine';
+                    o1.frequency.setValueAtTime(base, now);
+                    o1.frequency.exponentialRampToValueAtTime(base * 1.25, now + 0.03);
+                    o2.frequency.setValueAtTime(base * 1.5, now + 0.012);
+                    g.gain.setValueAtTime(0.0001, now);
+                    g.gain.exponentialRampToValueAtTime(0.09, now + 0.007);
+                    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+                    o1.connect(g); o2.connect(g); g.connect(master);
+                    o1.start(now); o2.start(now + 0.012);
+                    o1.stop(now + 0.07); o2.stop(now + 0.075);
                 }
-                return { toggleAmbient, glitchClick, syncBtn };
+                return { glitchClick };
             })();
 
             const S = { data: { members: [], admins: [], whitelist: [] }, rpts: [], activeRpt: null };
@@ -480,7 +470,7 @@
                 document.getElementById('adminApp').classList.toggle('hidden', !ok);
             }
             function showView(name) {
-                RoboAudio.glitchClick('gold');
+                RoboClick.glitchClick('gold');
                 document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
                 ['ops', 'roster', 'commands'].forEach(v => {
                     const sec = document.getElementById('view-' + v);
@@ -491,16 +481,16 @@
                 });
             }
             async function unlock() {
-                RoboAudio.glitchClick('green');
+                RoboClick.glitchClick('green');
                 const v = document.getElementById('passIn').value.trim(); if (!v) return toast('Enter passcode');
                 const r = await fetch('/api/admin/verify', { method: 'POST', headers: { 'X-Admin-Secret': v } });
-                if (!r.ok) { RoboAudio.glitchClick('red'); return toast('Invalid passcode'); }
+                if (!r.ok) { RoboClick.glitchClick('red'); return toast('Invalid passcode'); }
                 localStorage.setItem('xai_root_key', v); document.getElementById('passIn').value = ''; setAuth(true); await syncAdmin();
             }
-            function lock() { RoboAudio.glitchClick('red'); localStorage.removeItem('xai_root_key'); setAuth(false); }
+            function lock() { RoboClick.glitchClick('red'); localStorage.removeItem('xai_root_key'); setAuth(false); }
             async function syncAdmin() {
                 const busy = document.getElementById('busyBar');
-                if (!getKey()) { setAuth(false); document.getElementById('bootLoader').classList.add('done'); return; }
+                if (!getKey()) { setAuth(false); hideBootLoader(); return; }
                 busy.classList.remove('hidden');
                 try {
                     const r = await fetch('/api/admin/desk', { headers: hdrs() });
@@ -536,7 +526,7 @@
                     document.getElementById('lR').value = d.daily_report_user_limit != null ? d.daily_report_user_limit : 3;
                     document.getElementById('lMaint').value = String(Boolean(d.maintenance_mode));
                     paintRoster(); paintRoleTables(); loadReviews(); loadReports();
-                } finally { busy.classList.add('hidden'); document.getElementById('bootLoader').classList.add('done'); }
+                } finally { busy.classList.add('hidden'); hideBootLoader(); }
             }
             function paintRoster() {
                 const q = (document.getElementById('qSearch').value || '').toLowerCase().trim(), f = document.getElementById('qFilter').value;
@@ -550,8 +540,8 @@
                 document.getElementById('admRows').innerHTML = (S.data.admins || []).map(u => '<tr><td>' + esc(u) + '</td><td><button class="btn btn-r btn-sm" type="button" data-rm-adm="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
                 document.getElementById('wlRows').innerHTML = (S.data.whitelist || []).map(u => '<tr><td>' + esc(u) + '</td><td><button class="btn btn-ghost btn-sm" type="button" data-rm-wl="' + esc(u) + '">Remove</button></td></tr>').join('') || '<tr><td colspan="2" style="color:var(--dim)">None</td></tr>';
             }
-            async function runAct(type, extra) { RoboAudio.glitchClick(type === 'kick' ? 'red' : 'green'); const r = await fetch('/api/admin/action', { method: 'POST', headers: hdrs(), body: JSON.stringify(Object.assign({ type }, extra || {})) }); const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAdmin(); }
-            function kickUser(u) { RoboAudio.glitchClick('red'); if (confirm('Kick ' + u + '?')) runAct('kick', { target: u }); }
+            async function runAct(type, extra) { RoboClick.glitchClick(type === 'kick' ? 'red' : 'green'); const r = await fetch('/api/admin/action', { method: 'POST', headers: hdrs(), body: JSON.stringify(Object.assign({ type }, extra || {})) }); const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAdmin(); }
+            function kickUser(u) { RoboClick.glitchClick('red'); if (confirm('Kick ' + u + '?')) runAct('kick', { target: u }); }
             async function loadReviews() {
                 const r = await fetch('/api/admin/reviews', { headers: hdrs() }); if (!r.ok) return;
                 const now = Date.now() / 1000, d = await r.json();
@@ -562,40 +552,39 @@
             }
             async function loadReports() { const r = await fetch('/api/admin/reports', { headers: hdrs() }); if (!r.ok) return; const d = await r.json(); S.rpts = d.reports || []; document.getElementById('rptMeta').textContent = (d.counts ? d.counts.total : 0) + ' total / ' + (d.counts ? d.counts.pending : 0) + ' pending'; paintReports(); }
             function paintReports() { const f = document.getElementById('rptFilter').value, list = S.rpts.filter(r => f === 'all' || r.status === f); document.getElementById('rptList').innerHTML = list.length ? list.map(r => '<div class="item-row" style="cursor:pointer" data-open-rpt="' + esc(r.report_id) + '"><span><span class="tag v">' + esc(r.report_id) + '</span> ' + esc(r.reported_against) + '</span><span class="tag ' + (r.status === 'solved' ? 'e' : r.status === 'pending' ? 'r' : 'g') + '">' + esc(r.status) + '</span></div>').join('') : '<div class="item-row"><span style="color:var(--dim)">No reports.</span></div>'; }
-            function openDrawer(id) { RoboAudio.glitchClick('gold'); const r = S.rpts.find(x => x.report_id === id); if (!r) return; S.activeRpt = r; document.getElementById('dId').textContent = r.report_id; document.getElementById('dMeta').textContent = 'vs @' + r.reported_against + ' • by @' + r.reported_by + ' • ' + ago(r.created_at); document.getElementById('dReason').textContent = r.reason; document.getElementById('dNote').value = r.admin_note || ''; document.getElementById('drawer').classList.remove('hidden'); }
-            function closeDrawer() { RoboAudio.glitchClick('red'); document.getElementById('drawer').classList.add('hidden'); S.activeRpt = null; }
+            function openDrawer(id) { RoboClick.glitchClick('gold'); const r = S.rpts.find(x => x.report_id === id); if (!r) return; S.activeRpt = r; document.getElementById('dId').textContent = r.report_id; document.getElementById('dMeta').textContent = 'vs @' + r.reported_against + ' • by @' + r.reported_by + ' • ' + ago(r.created_at); document.getElementById('dReason').textContent = r.reason; document.getElementById('dNote').value = r.admin_note || ''; document.getElementById('drawer').classList.remove('hidden'); }
+            function closeDrawer() { RoboClick.glitchClick('red'); document.getElementById('drawer').classList.add('hidden'); S.activeRpt = null; }
 
-            document.getElementById('btnAudio').addEventListener('click', () => { RoboAudio.toggleAmbient(); RoboAudio.glitchClick('gold'); });
             document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
             document.getElementById('passIn').addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
             document.getElementById('btnUnlock').addEventListener('click', unlock);
             document.getElementById('btnLock').addEventListener('click', lock);
-            document.getElementById('btnRefresh').addEventListener('click', () => { RoboAudio.glitchClick('green'); syncAdmin(); });
+            document.getElementById('btnRefresh').addEventListener('click', () => { RoboClick.glitchClick('green'); syncAdmin(); });
             document.getElementById('qSearch').addEventListener('input', paintRoster);
-            document.getElementById('qFilter').addEventListener('change', () => { RoboAudio.glitchClick('gold'); paintRoster(); });
+            document.getElementById('qFilter').addEventListener('change', () => { RoboClick.glitchClick('gold'); paintRoster(); });
             document.getElementById('actSync').addEventListener('click', () => runAct('sync_members'));
-            document.getElementById('actResetWk').addEventListener('click', async () => { RoboAudio.glitchClick('red'); if (!confirm('Reset weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdrs() }); toast('Reset'); syncAdmin(); });
+            document.getElementById('actResetWk').addEventListener('click', async () => { RoboClick.glitchClick('red'); if (!confirm('Reset weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdrs() }); toast('Reset'); syncAdmin(); });
             document.getElementById('actKickInactive').addEventListener('click', async () => {
-                RoboAudio.glitchClick('red');
+                RoboClick.glitchClick('red');
                 if (!confirm('Queue auto-kick for 17-20 inactive members?')) return;
                 const r = await fetch('/api/admin/auto_kick_inactive', { method: 'POST', headers: hdrs() });
                 const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAdmin();
             });
             document.getElementById('btnAnn').addEventListener('click', () => { const el = document.getElementById('annIn'); const v = el.value.trim(); if (!v) return; el.value = ''; runAct('announce', { message: v }); });
             document.getElementById('btnSaveHr').addEventListener('click', async () => {
-                RoboAudio.glitchClick('green');
+                RoboClick.glitchClick('green');
                 const enabled = document.getElementById('hrEnabled').value === 'true', override_game = document.getElementById('hrOverride').value;
                 const r = await fetch('/api/admin/hourly_game', { method: 'POST', headers: hdrs(), body: JSON.stringify({ enabled, override_game, clear_override: !override_game }) });
                 const d = await r.json(); toast(d.message || d.detail || 'Saved'); syncAdmin();
             });
             document.getElementById('btnClearHr').addEventListener('click', async () => {
-                RoboAudio.glitchClick('gold');
+                RoboClick.glitchClick('gold');
                 const enabled = document.getElementById('hrEnabled').value === 'true';
                 const r = await fetch('/api/admin/hourly_game', { method: 'POST', headers: hdrs(), body: JSON.stringify({ enabled, override_game: '', clear_override: true }) });
                 const d = await r.json(); toast(d.message || d.detail || 'Cleared'); syncAdmin();
             });
             document.getElementById('btnMergeUser').addEventListener('click', async () => {
-                RoboAudio.glitchClick('gold');
+                RoboClick.glitchClick('gold');
                 const prevU = document.getElementById('mergePrev').value.replace(/^@/, '').trim(), newU = document.getElementById('mergeNew').value.replace(/^@/, '').trim();
                 if (!prevU || !newU) return toast('Enter both usernames');
                 if (!confirm('Merge ' + prevU + ' into ' + newU + ' and delete ' + prevU + '?')) return;
@@ -604,148 +593,51 @@
                 document.getElementById('mergePrev').value = ''; document.getElementById('mergeNew').value = ''; toast(d.message || 'Merged'); syncAdmin();
             });
             document.getElementById('btnSetLw').addEventListener('click', async () => {
-                RoboAudio.glitchClick('gold');
+                RoboClick.glitchClick('gold');
                 const u = document.getElementById('lwUser').value.replace(/^@/, '').trim(), w = +document.getElementById('lwVal').value || 0;
                 if (!u) return toast('Enter username');
                 const r = await fetch('/api/admin/link_warnings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: u, action: 'set', warnings: w }) });
                 const d = await r.json(); if (!r.ok) return toast(d.detail || 'Failed'); toast(d.message || 'Updated'); syncAdmin();
             });
             document.getElementById('btnResetLw').addEventListener('click', async () => {
-                RoboAudio.glitchClick('gold');
+                RoboClick.glitchClick('gold');
                 const u = document.getElementById('lwUser').value.replace(/^@/, '').trim();
                 if (!u) return toast('Enter username');
                 const r = await fetch('/api/admin/link_warnings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: u, action: 'reset', warnings: 0 }) });
                 const d = await r.json(); if (!r.ok) return toast(d.detail || 'Failed'); toast(d.message || 'Reset'); syncAdmin();
             });
             document.getElementById('btnSaveQ').addEventListener('click', async () => {
-                RoboAudio.glitchClick('green');
+                RoboClick.glitchClick('green');
                 const g1 = document.getElementById('qGame').value.trim(), g2 = document.getElementById('qGame2').value.trim(), games = [];
                 if (g1) games.push({ game: g1, num_games: +document.getElementById('qCnt').value || 1, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc' });
                 if (g2) games.push({ game: g2, num_games: +document.getElementById('qCnt2').value || 1, min_players: document.getElementById('qMin2').value ? +document.getElementById('qMin2').value : null, in_gc: document.getElementById('qGc2').value === 'gc' });
                 await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'set', game: g1, num_games: +document.getElementById('qCnt').value || 1, min_players: document.getElementById('qMin').value ? +document.getElementById('qMin').value : null, in_gc: document.getElementById('qGc').value === 'gc', games }) });
                 toast('Saved'); syncAdmin();
             });
-            document.getElementById('btnClearQ').addEventListener('click', async () => { RoboAudio.glitchClick('red'); await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAdmin(); });
-            document.getElementById('btnSaveCfg').addEventListener('click', async () => { RoboAudio.glitchClick('green'); await fetch('/api/admin/settings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); toast('Applied'); syncAdmin(); });
-            document.getElementById('btnRst').addEventListener('click', async () => { RoboAudio.glitchClick('gold'); const u = document.getElementById('rstUser').value.replace(/^@/, '').trim(); await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdrs(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) }); document.getElementById('rstUser').value = ''; toast('Reset'); syncAdmin(); });
-            document.getElementById('btnRelRev').addEventListener('click', () => { RoboAudio.glitchClick('green'); loadReviews(); });
-            document.getElementById('rptFilter').addEventListener('change', () => { RoboAudio.glitchClick('gold'); paintReports(); });
-            document.getElementById('btnAddAdm').addEventListener('click', async () => { RoboAudio.glitchClick('green'); const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_admin', target: u }) }); syncAdmin(); });
-            document.getElementById('btnAddWl').addEventListener('click', async () => { RoboAudio.glitchClick('green'); const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_whitelist', target: u }) }); syncAdmin(); });
+            document.getElementById('btnClearQ').addEventListener('click', async () => { RoboClick.glitchClick('red'); await fetch('/api/admin/quest', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'clear' }) }); toast('Cleared'); syncAdmin(); });
+            document.getElementById('btnSaveCfg').addEventListener('click', async () => { RoboClick.glitchClick('green'); await fetch('/api/admin/settings', { method: 'POST', headers: hdrs(), body: JSON.stringify({ daily_ai_limit: +document.getElementById('lAi').value || 40, daily_quest_user_limit: +document.getElementById('lQ').value || 3, quest_global_cooldown_sec: +document.getElementById('lCd').value || 90, daily_report_user_limit: +document.getElementById('lR').value || 3, maintenance_mode: document.getElementById('lMaint').value === 'true' }) }); toast('Applied'); syncAdmin(); });
+            document.getElementById('btnRst').addEventListener('click', async () => { RoboClick.glitchClick('gold'); const u = document.getElementById('rstUser').value.replace(/^@/, '').trim(); await fetch('/api/admin/reset_limits', { method: 'POST', headers: hdrs(), body: JSON.stringify({ scope: u ? 'user' : 'all', target: u, kind: document.getElementById('rstKind').value }) }); document.getElementById('rstUser').value = ''; toast('Reset'); syncAdmin(); });
+            document.getElementById('btnRelRev').addEventListener('click', () => { RoboClick.glitchClick('green'); loadReviews(); });
+            document.getElementById('rptFilter').addEventListener('change', () => { RoboClick.glitchClick('gold'); paintReports(); });
+            document.getElementById('btnAddAdm').addEventListener('click', async () => { RoboClick.glitchClick('green'); const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_admin', target: u }) }); syncAdmin(); });
+            document.getElementById('btnAddWl').addEventListener('click', async () => { RoboClick.glitchClick('green'); const el = document.getElementById('roleIn'); const u = el.value.replace(/^@/, '').trim(); if (!u) return; el.value = ''; await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'add_whitelist', target: u }) }); syncAdmin(); });
             document.getElementById('btnCloseDr').addEventListener('click', closeDrawer);
             document.getElementById('drawer').addEventListener('click', e => { if (e.target.id === 'drawer') closeDrawer(); });
-            document.querySelectorAll('[data-rpt]').forEach(b => b.addEventListener('click', async () => { RoboAudio.glitchClick('green'); if (!S.activeRpt) return; await fetch('/api/admin/reports/update', { method: 'POST', headers: hdrs(), body: JSON.stringify({ report_id: S.activeRpt.report_id, status: b.dataset.rpt, admin_note: document.getElementById('dNote').value.trim() }) }); toast('Updated'); closeDrawer(); loadReports(); }));
+            document.querySelectorAll('[data-rpt]').forEach(b => b.addEventListener('click', async () => { RoboClick.glitchClick('green'); if (!S.activeRpt) return; await fetch('/api/admin/reports/update', { method: 'POST', headers: hdrs(), body: JSON.stringify({ report_id: S.activeRpt.report_id, status: b.dataset.rpt, admin_note: document.getElementById('dNote').value.trim() }) }); toast('Updated'); closeDrawer(); loadReports(); }));
             document.getElementById('btnDrKick').addEventListener('click', () => { if (S.activeRpt) kickUser(S.activeRpt.reported_against); });
-            document.getElementById('btnDrDel').addEventListener('click', async () => { RoboAudio.glitchClick('red'); if (!S.activeRpt || !confirm('Delete report?')) return; await fetch('/api/admin/reports/' + encodeURIComponent(S.activeRpt.report_id), { method: 'DELETE', headers: hdrs() }); closeDrawer(); loadReports(); });
+            document.getElementById('btnDrDel').addEventListener('click', async () => { RoboClick.glitchClick('red'); if (!S.activeRpt || !confirm('Delete report?')) return; await fetch('/api/admin/reports/' + encodeURIComponent(S.activeRpt.report_id), { method: 'DELETE', headers: hdrs() }); closeDrawer(); loadReports(); });
             document.body.addEventListener('click', async e => {
                 const t = e.target;
                 if (t.dataset && t.dataset.kick) return kickUser(t.dataset.kick);
-                if (t.dataset && t.dataset.rmAdm) { RoboAudio.glitchClick('red'); await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAdmin(); }
-                if (t.dataset && t.dataset.rmWl) { RoboAudio.glitchClick('gold'); await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAdmin(); }
+                if (t.dataset && t.dataset.rmAdm) { RoboClick.glitchClick('red'); await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_admin', target: t.dataset.rmAdm }) }); return syncAdmin(); }
+                if (t.dataset && t.dataset.rmWl) { RoboClick.glitchClick('gold'); await fetch('/api/admin/role', { method: 'POST', headers: hdrs(), body: JSON.stringify({ op: 'remove_whitelist', target: t.dataset.rmWl }) }); return syncAdmin(); }
                 if (t.dataset && t.dataset.bcastU) return runAct('announce', { message: '📣 @' + t.dataset.bcastU + ': Please keep prompts & chat clean.' });
-                if (t.dataset && t.dataset.delRev) { RoboAudio.glitchClick('red'); if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return; const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() }); const d = await r.json(); toast(d.message || 'Deleted'); return loadReviews(); }
-                if (t.dataset && t.dataset.revU && t.dataset.revA) { RoboAudio.glitchClick(t.dataset.revA === 'kick' ? 'red' : 'gold'); const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) }); const d = await r.json(); toast(d.message || 'Done'); return loadReviews(); }
+                if (t.dataset && t.dataset.delRev) { RoboClick.glitchClick('red'); if (!confirm('Delete review for ' + t.dataset.delRev + '?')) return; const r = await fetch('/api/admin/reviews/' + encodeURIComponent(t.dataset.delRev), { method: 'DELETE', headers: hdrs() }); const d = await r.json(); toast(d.message || 'Deleted'); return loadReviews(); }
+                if (t.dataset && t.dataset.revU && t.dataset.revA) { RoboClick.glitchClick(t.dataset.revA === 'kick' ? 'red' : 'gold'); const r = await fetch('/api/admin/reviews/action', { method: 'POST', headers: hdrs(), body: JSON.stringify({ username: t.dataset.revU, action: t.dataset.revA }) }); const d = await r.json(); toast(d.message || 'Done'); return loadReviews(); }
                 const rpt = t.closest ? t.closest('[data-open-rpt]') : null;
                 if (rpt) openDrawer(rpt.dataset.openRpt);
             });
-            RoboAudio.syncBtn();
             syncAdmin(); setInterval(syncAdmin, 15000);
-        })();
-
-        const RoboAudio = (() => {
-            let ctx = null, master = null, bus = null, timer = null, playing = false, step = 0;
-            // Calm D-minor 9th / F-maj7 hacker progression (Hz)
-            const chords = [
-                [146.83, 220.00, 261.63, 329.63], // Dm9
-                [174.61, 220.00, 261.63, 349.23], // Fmaj7
-                [130.81, 196.00, 246.94, 329.63], // Cmaj7
-                [110.00, 164.81, 220.00, 261.63], // Am7
-            ];
-            const arp = [0, 2, 1, 3, 2, 1];
-            function ensureCtx() {
-                if (ctx) return true;
-                const AC = window.AudioContext || window.webkitAudioContext;
-                if (!AC) return false;
-                ctx = new AC();
-                master = ctx.createGain();
-                master.gain.value = 0.28;
-                const comp = ctx.createDynamicsCompressor();
-                comp.threshold.value = -18;
-                comp.ratio.value = 4;
-                master.connect(comp);
-                comp.connect(ctx.destination);
-
-                bus = ctx.createGain();
-                bus.gain.value = 0.22;
-                const lp = ctx.createBiquadFilter();
-                lp.type = 'lowpass';
-                lp.frequency.value = 920;
-                lp.Q.value = 0.7;
-                bus.connect(lp);
-                lp.connect(master);
-                return true;
-            }
-            function playVoice(freq, dur, gainPeak, type = 'sine', delay = 0) {
-                const now = ctx.currentTime + delay;
-                const osc = ctx.createOscillator();
-                const g = ctx.createGain();
-                osc.type = type;
-                osc.frequency.setValueAtTime(freq, now);
-                g.gain.setValueAtTime(0.0001, now);
-                g.gain.exponentialRampToValueAtTime(gainPeak, now + 0.08);
-                g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-                osc.connect(g);
-                g.connect(bus);
-                osc.start(now);
-                osc.stop(now + dur + 0.04);
-            }
-            function tick() {
-                if (!playing || !ctx) return;
-                const chordIdx = Math.floor(step / 6) % chords.length;
-                const chord = chords[chordIdx];
-                if (step % 6 === 0) {
-                    playVoice(chord[0] * 0.5, 4.6, 0.26, 'sine');
-                    playVoice(chord[1], 4.4, 0.12, 'triangle');
-                    playVoice(chord[3], 4.4, 0.09, 'sine');
-                }
-                const note = chord[arp[step % arp.length]] * (step % 12 >= 6 ? 1.5 : 1);
-                playVoice(note, 0.62, 0.14, 'triangle');
-                step++;
-                timer = setTimeout(tick, 560);
-            }
-            function toggleAmbient() {
-                if (!ensureCtx()) return;
-                if (ctx.state === 'suspended') ctx.resume();
-                if (playing) { playing = false; clearTimeout(timer); }
-                else { playing = true; tick(); }
-                syncBtn();
-            }
-            function syncBtn() {
-                const b = document.getElementById('btnAudio');
-                if (!b) return;
-                b.classList.toggle('muted', !playing);
-                b.title = playing ? 'Pause Synth Music' : 'Play Synth Music';
-                b.innerHTML = playing
-                    ? '<span class="audio-icon">❚❚</span><span class="audio-label">SYNTH: ON</span>'
-                    : '<span class="audio-icon">♪</span><span class="audio-label">SYNTH: OFF</span>';
-            }
-            function glitchClick(tone = 'green') {
-                if (!ensureCtx() || ctx.state === 'suspended') return;
-                const now = ctx.currentTime;
-                const base = tone === 'red' ? 293.66 : tone === 'gold' ? 587.33 : 880;
-                const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
-                o1.type = 'triangle'; o2.type = 'sine';
-                o1.frequency.setValueAtTime(base, now);
-                o1.frequency.exponentialRampToValueAtTime(base * 1.25, now + 0.03);
-                o2.frequency.setValueAtTime(base * 1.5, now + 0.012);
-                g.gain.setValueAtTime(0.0001, now);
-                g.gain.exponentialRampToValueAtTime(0.09, now + 0.007);
-                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
-                o1.connect(g); o2.connect(g); g.connect(master);
-                o1.start(now); o2.start(now + 0.012);
-                o1.stop(now + 0.07); o2.stop(now + 0.075);
-            }
-            return { toggleAmbient, glitchClick, syncBtn };
         })();
     </script>
 </body>
