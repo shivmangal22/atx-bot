@@ -554,7 +554,6 @@ def _distribute_targets_by_initial(docs: list[dict], max_total: int = AUTO_KICK_
     picked: list[str] = []
     used_ids: set[str] = set()
 
-    # 1 from '_' and 1 from '0-9' when available
     for special in ("_", "0-9"):
         pool = buckets.get(special) or []
         if pool and len(picked) < max_total:
@@ -562,7 +561,6 @@ def _distribute_targets_by_initial(docs: list[dict], max_total: int = AUTO_KICK_
             picked.append(chosen["username"])
             used_ids.add(str(chosen["_id"]).lower())
 
-    # Distribute remaining slots across the 26 letters
     letters = [ch for ch in "abcdefghijklmnopqrstuvwxyz" if buckets.get(ch)]
     random.shuffle(letters)
     while len(picked) < max_total and letters:
@@ -581,7 +579,6 @@ def _distribute_targets_by_initial(docs: list[dict], max_total: int = AUTO_KICK_
         if not progressed:
             break
 
-    # Backfill if still below target count (e.g., 17-20) from remaining pool
     if len(picked) < min(len(docs), max_total):
         rem = [d for d in docs if str(d["_id"]).lower() not in used_ids]
         random.shuffle(rem)
@@ -625,12 +622,10 @@ def select_inactive_kick_targets(cfg: dict | None = None, bypass_member_threshol
     if not inactive_pool:
         return [], "No inactive (7+ days / never seen) members found to kick."
 
-    # Step 2: 20% with lowest overall messages
     inactive_pool.sort(key=lambda d: (int(d.get("total_msgs") or 0), float(d.get("joined_at") or d.get("last_seen") or 0.0)))
     msg_cut = max(1, int(len(inactive_pool) * AUTO_KICK_MSG_PERCENT))
     lowest_msg_pool = inactive_pool[:msg_cut]
 
-    # Step 3: 25% oldest by joining date (joined_at ascending)
     lowest_msg_pool.sort(key=lambda d: (float(d.get("joined_at") or now_ts), int(d.get("total_msgs") or 0)))
     join_cut = max(1, int(len(lowest_msg_pool) * AUTO_KICK_JOIN_PERCENT))
     selected_docs = lowest_msg_pool[:join_cut]
@@ -663,6 +658,7 @@ def maybe_schedule_hourly_game():
     global _hourly_announced_slot
     cfg = get_config()
     now_ist = datetime.now(IST)
+    in_hourly_slot = (now_ist.minute == 0 and now_ist.second <= 25)
 
     if cfg.get("hourly_game_enabled", True):
         slot_key, secs_left = _ist_seconds_to_next_hour(now_ist)
@@ -676,7 +672,7 @@ def maybe_schedule_hourly_game():
                         with action_queue_lock:
                             dashboard_action_queue.appendleft({"type": "announce", "messages": [msg]})
 
-            if now_ist.minute == 0 and now_ist.second <= 25:
+            if in_hourly_slot:
                 hour_id = now_ist.strftime("%Y-%m-%d_%H")
                 if cfg.get("hourly_last_slot_key") != hour_id and config_col is not None:
                     res = config_col.update_one(
@@ -700,8 +696,14 @@ def maybe_schedule_hourly_game():
                         with action_queue_lock:
                             dashboard_action_queue.appendleft(action)
 
-    # Every Tuesday at 4:00 PM IST
-    if now_ist.weekday() == 1 and now_ist.hour == 16 and 0 <= now_ist.minute <= 4 and config_col is not None:
+    # Every Tuesday at 4:15 PM IST (after 4:00 PM hourly game window)
+    if (
+        not in_hourly_slot
+        and now_ist.weekday() == 1
+        and now_ist.hour == 16
+        and 15 <= now_ist.minute <= 19
+        and config_col is not None
+    ):
         week_kick_id = now_ist.strftime("%Y-W%V")
         if cfg.get("auto_kick_last_week") != week_kick_id:
             res = config_col.update_one(
@@ -2001,7 +2003,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not is_admin(sender):
             return "This command is Staff only 🛡️\nLook at yourself first 🤗", None
         c = get_report_counts()
-        return f"🗂️ 𝗧𝗼𝘁𝗮𝗹 𝗙𝗶𝗹𝗲𝗱 𝗥𝗲𝗽𝗼𝗿𝘁𝘀: {c['total']}\n\𝗦𝗼𝗹𝘃𝗲𝗱: {c['solved']} 🛡️ 𝗣𝗲𝗻𝗱𝗶𝗻𝗴: {c['pending']} 🛡️ 𝗧𝗮𝗸𝗶𝗻𝗴 𝗔𝗰𝘁𝗶𝗼𝗻: {c['taking_action']} 🛡️ 𝗨𝘀𝗲𝗹𝗲𝘀𝘀: {c['useless']}", None
+        return f"🗂️ 𝗧𝗼𝘁𝗮𝗹 𝗙𝗶𝗹𝗲𝗱 𝗥𝗲𝗽𝗼𝗿𝘁𝘀: {c['total']}\n\n𝗦𝗼𝗹𝘃𝗲𝗱: {c['solved']} 🛡️ 𝗣𝗲𝗻𝗱𝗶𝗻𝗴: {c['pending']} 🛡️ 𝗧𝗮𝗸𝗶𝗻𝗴 𝗔𝗰𝘁𝗶𝗼𝗻: {c['taking_action']} 🛡️ 𝗨𝘀𝗲𝗹𝗲𝘀𝘀: {c['useless']}", None
     if cmd in BOT_ALIASES:
         return ask_gemini(sender, f"{sender} pinged you: '{arg or text}'"), None
     if cmd in ("help", "h"):
