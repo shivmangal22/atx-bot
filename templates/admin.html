@@ -64,10 +64,12 @@
                                     class="btn btn-ghost btn-sm" type="button" id="btnLock">Forgot Me</button></div>
                         </div>
                         <div id="qBar" class="tag v hidden" style="margin-bottom:10px"></div>
-                        <div class="grid-2">
+                        <div class="grid-2" style="margin-bottom:8px">
                             <button class="btn btn-ghost" type="button" id="actSync">Sync Members List</button>
                             <button class="btn btn-r" type="button" id="actResetWk">Reset Weekly Counter</button>
                         </div>
+                        <button class="btn btn-r" type="button" id="actKickInactive" style="width:100%">Kick Inactive
+                            (17-20)</button>
                     </div>
 
                     <div class="grid-2">
@@ -124,7 +126,7 @@
                         <div class="card-h">
                             <div>
                                 <h2>Hourly Game (:00 IST)</h2>
-                                <p id="hrStat">Today's game: auto</p>
+                                <p id="hrStat">Today's game: auto (rotates 5:30 AM IST)</p>
                             </div>
                         </div>
                         <div class="row">
@@ -356,6 +358,9 @@
                             <div class="cmd-card staff"><code>!setqt &lt;game&gt; &lt;1-5&gt; [minP] [nogc]</code>
                                 <p>Sets or clears today's quest (supports <code>| game2 ...</code>).</p>
                             </div>
+                            <div class="cmd-card staff"><code>!kinactive</code>
+                                <p>Queues batch auto-kick for 17-20 inactive members.</p>
+                            </div>
                             <div class="cmd-card staff"><code>!review</code>
                                 <p>Tracks total filed reports.</p>
                             </div>
@@ -489,6 +494,11 @@
             document.getElementById('qFilter').addEventListener('change', paintRoster);
             document.getElementById('actSync').addEventListener('click', () => runAct('sync_members'));
             document.getElementById('actResetWk').addEventListener('click', async () => { if (!confirm('Reset weekly counts?')) return; await fetch('/api/admin/reset_weekly', { method: 'POST', headers: hdrs() }); toast('Reset'); syncAdmin(); });
+            document.getElementById('actKickInactive').addEventListener('click', async () => {
+                if (!confirm('Queue auto-kick for 17-20 inactive members?')) return;
+                const r = await fetch('/api/admin/auto_kick_inactive', { method: 'POST', headers: hdrs() });
+                const d = await r.json(); toast(d.message || d.detail || 'Queued'); syncAdmin();
+            });
             document.getElementById('btnAnn').addEventListener('click', () => { const el = document.getElementById('annIn'); const v = el.value.trim(); if (!v) return; el.value = ''; runAct('announce', { message: v }); });
             document.getElementById('btnSaveHr').addEventListener('click', async () => {
                 const enabled = document.getElementById('hrEnabled').value === 'true';
