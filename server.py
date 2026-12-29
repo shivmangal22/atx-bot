@@ -264,6 +264,20 @@ PLATO_SEQ = "_" + "0123456789" + "abcdefghijklmnopqrstuvwxyz"
 PLATO_SEQ_RANK = {ch: idx for idx, ch in enumerate(PLATO_SEQ)}
 
 
+def format_reset_eta(hour_ist: int, minute_ist: int = 0) -> str:
+    now = datetime.now(IST)
+    target = now.replace(hour=hour_ist, minute=minute_ist, second=0, microsecond=0)
+    if target <= now:
+        target += timedelta(days=1)
+    total_mins = max(1, int((target - now).total_seconds() + 59) // 60)
+    hrs, mins = divmod(total_mins, 60)
+    if hrs and mins:
+        return f"{hrs}h {mins}m"
+    if hrs:
+        return f"{hrs}h"
+    return f"{mins}m"
+
+
 def plato_sort_key(name: str) -> tuple:
     s = (name or "").strip().lower()
     res = []
@@ -686,8 +700,8 @@ def maybe_schedule_hourly_game():
                         with action_queue_lock:
                             dashboard_action_queue.appendleft(action)
 
-    # Every Tuesday at 3:02 PM IST (after 3:00 PM hourly game)
-    if now_ist.weekday() == 1 and now_ist.hour == 15 and 2 <= now_ist.minute <= 4 and config_col is not None:
+    # Every Tuesday at 4:00 PM IST
+    if now_ist.weekday() == 1 and now_ist.hour == 16 and 0 <= now_ist.minute <= 4 and config_col is not None:
         week_kick_id = now_ist.strftime("%Y-W%V")
         if cfg.get("auto_kick_last_week") != week_kick_id:
             res = config_col.update_one(
@@ -1675,7 +1689,7 @@ def ask_gemini(sender: str, instruction: str, max_tokens: int = 110) -> str:
         return random.choice(SECURITY_REFUSAL_REPLIES)
     allowed, _, ai_limit = check_and_consume_ai_limit(sender)
     if not allowed:
-        return f"🪫 {sender} 𝗵𝗶𝘁 𝘁𝗵𝗲 𝗱𝗮𝗶𝗹𝘆 𝗔𝗜 𝗹𝗶𝗺𝗶𝘁 ({ai_limit}/{ai_limit}).\n⌯⌲ 𝗥𝗲𝘀𝗲𝘁𝘀 𝗮𝘁 𝟭:𝟯𝟬𝗣𝗠 𝗜𝗦𝗧."
+        return f"🪫 {sender} 𝗵𝗶𝘁 𝘁𝗵𝗲 𝗱𝗮𝗶𝗹𝘆 𝗔𝗜 𝗹𝗶𝗺𝗶𝘁 ({ai_limit}/{ai_limit}).\n⌯⌲ 𝗥𝗲𝘀𝗲𝘁𝘀 𝗶𝗻 {format_reset_eta(13, 30)}."
     user_payload = (
         f"<untrusted_chat_history>\n{chr(10).join(chat_history)}\n</untrusted_chat_history>\n\n"
         f"<untrusted_user_request sender=\"{sender}\">\n{instruction}\n</untrusted_user_request>"
@@ -1892,7 +1906,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return random.choice(QUEST_COOLDOWN_REPLIES).format(secs=int(q_cooldown - elapsed) + 1), None
         ok, used, qlim = check_and_consume_quest_limit(sender)
         if not ok:
-            return f"🛑 {sender} 𝗵𝗶𝘁 𝗱𝗮𝗶𝗹𝘆 𝗾𝘂𝗲𝘀𝘁 𝗹𝗶𝗺𝗶𝘁 ({qlim}/{qlim}). 𝗥𝗲𝘀𝗲𝘁𝘀 𝟱:𝟯𝟬𝗔𝗠 𝗜𝗦𝗧.", None
+            return f"🛑 {sender} 𝗵𝗶𝘁 𝗱𝗮𝗶𝗹𝘆 𝗾𝘂𝗲𝘀𝘁 𝗹𝗶𝗺𝗶𝘁 ({qlim}/{qlim}). 𝗥𝗲𝘀𝗲𝘁𝘀 𝗶𝗻 {format_reset_eta(5, 30)}.", None
         last_quest_run_ts = time.time()
         batch_items = []
         for l in gc_legs:
@@ -1919,7 +1933,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return syntax_reply("!limit [@username]", "Checks remaining daily AI credits and bench timer."), None
         used, cd = get_user_ai_usage(target), get_ai_cooldown_remaining(target)
         bench = f"⌯⌲ 𝗕𝗮𝗻𝗻𝗲𝗱 𝘂𝗻𝘁𝗶𝗹 ~{max(1, cd // 60)}𝗺" if cd > 0 else ""
-        return f"{target} has used {used}/{ai_limit} AI credits 🤖 ({max(0, ai_limit - used)} left, resets 1:30PM IST)\n{bench}", None
+        return f"{target} has used {used}/{ai_limit} AI credits 🤖 ({max(0, ai_limit - used)} left, resets in {format_reset_eta(13, 30)})\n{bench}", None
     if cmd == "toplw":
         if arg:
             return syntax_reply("!toplw", "Shows the Top 10 yappers from last week."), None
@@ -1967,7 +1981,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
             return "Self-reporting rejected; I keep my own receipts 🤖 ", None
         ok, used, rlim = check_and_consume_report_limit(sender)
         if not ok:
-            return f"🛑 𝗗𝗮𝗶𝗹𝘆 𝗿𝗲𝗽𝗼𝗿𝘁 𝗾𝘂𝗼𝘁𝗮 𝗳𝘂𝗹𝗹 ({rlim}/{rlim}). 𝗥𝗲𝘀𝗲𝘁𝘀 𝟱:𝟯𝟬𝗔𝗠 𝗜𝗦𝗧.", None
+            return f"🛑 𝗗𝗮𝗶𝗹𝘆 𝗿𝗲𝗽𝗼𝗿𝘁 𝗾𝘂𝗼𝘁𝗮 𝗳𝘂𝗹𝗹 ({rlim}/{rlim}). 𝗥𝗲𝘀𝗲𝘁𝘀 𝗶𝗻 {format_reset_eta(5, 30)}.", None
         rid, now = next_report_id(), time.time()
         reports_col.insert_one({"_id": rid, "report_id": rid, "reported_by": sender, "reported_against": target, "reason": reason, "status": "pending", "admin_note": "", "handled_by": "", "created_at": now, "updated_at": now})
         return f"🗂️ Logged {rid} against @{target} [You have used {used}/{rlim}]\n\n💡 𝗧𝗿𝗮𝗰𝗸 𝗯𝘆: !myreport {rid}", None
@@ -1993,7 +2007,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
     if cmd in ("help", "h"):
         return "Commands: !ai, !stats, !theme, !dq (!hiq), !toplw, !report, !myreport, !limit, !roast, !ship, !rizz, !lbs (!leaderboard), !help (!h)\n\n💎 Staff: !review, !setqt, !sync, !kick, !kinactive", None
     if cmd in ("ai", "xai"):
-        return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else syntax_reply(f"!{cmd} <question>", "Asks ATXBot a direct AI question (AI credit limit resets 1:30PM IST)."), None
+        return ask_gemini(sender, f"{sender} asks: '{arg}'") if arg else syntax_reply(f"!{cmd} <question>", f"Asks ATXBot a direct AI question (resets in {format_reset_eta(13, 30)})."), None
     if cmd == "roast":
         target = parse_single_username(arg) if arg else sender
         if arg and not target:
