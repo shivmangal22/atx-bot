@@ -139,7 +139,7 @@ MAX_PAGINATED_PARTS = 6
 IST = timezone(timedelta(hours=5, minutes=30))
 FLUSH_INTERVAL_SEC = 60.0
 PULSE_BUCKET_SEC = 300
-PULSE_WINDOW_BUCKETS = 288  # 24h at 5m resolution
+PULSE_WINDOW_BUCKETS = 288
 RATE_PROFILE_WINDOW_SEC = 6 * 3600
 RATE_PROFILE_MAX_SUCCESS_USES = 2
 
@@ -399,7 +399,6 @@ pending_updates: dict[str, dict] = {}
 pending_day_counts: dict[str, int] = {}
 pending_pulse_5m_counts: dict[int, int] = {}
 last_flush_ts = time.time()
-last_sync_request_ts = 0.0
 last_quest_run_ts = 0.0
 reset_cycle_lock = threading.Lock()
 
@@ -671,6 +670,7 @@ def maybe_schedule_hourly_game():
     cfg = get_config()
     now_ist = datetime.now(IST)
     in_hourly_slot = (now_ist.minute == 0 and now_ist.second <= 25)
+    day_key = now_ist.strftime("%Y-%m-%d")
 
     if cfg.get("hourly_game_enabled", True):
         slot_key, secs_left = _ist_seconds_to_next_hour(now_ist)
@@ -687,9 +687,12 @@ def maybe_schedule_hourly_game():
             if in_hourly_slot:
                 hour_id = now_ist.strftime("%Y-%m-%d_%H")
                 if cfg.get("hourly_last_slot_key") != hour_id and config_col is not None:
+                    slot_updates = {"hourly_last_slot_key": hour_id}
+                    if now_ist.hour == 4:
+                        slot_updates["hourly_4am_created_date"] = day_key
                     res = config_col.update_one(
                         {"_id": "bot_config", "hourly_last_slot_key": {"$ne": hour_id}},
-                        {"$set": {"hourly_last_slot_key": hour_id}},
+                        {"$set": slot_updates},
                     )
                     if res.modified_count:
                         invalidate_config_cache()
@@ -707,6 +710,25 @@ def maybe_schedule_hourly_game():
                         }
                         with action_queue_lock:
                             dashboard_action_queue.appendleft(action)
+
+    # Single auto-sync once after the 4:00 AM IST hourly game has been created
+    if (
+        not in_hourly_slot
+        and now_ist.hour == 4
+        and cfg.get("hourly_4am_created_date") == day_key
+        and cfg.get("auto_sync_4am_date") != day_key
+        and config_col is not None
+    ):
+        res = config_col.update_one(
+            {"_id": "bot_config", "auto_sync_4am_date": {"$ne": day_key}},
+            {"$set": {"auto_sync_4am_date": day_key}},
+        )
+        if res.modified_count:
+            invalidate_config_cache()
+            with action_queue_lock:
+                if not any(a.get("type") == "sync_members" for a in dashboard_action_queue):
+                    dashboard_action_queue.append({"type": "sync_members", "source": "auto_4am"})
+            print(f"[AUTO_SYNC_4AM] queued once for {day_key}", flush=True)
 
     if (
         not in_hourly_slot
@@ -1440,6 +1462,7 @@ def ensure_db_initialized_and_check_reset(allow_announce: bool = True):
             "report_seq": 0, "maintenance_mode": False,
             "hourly_game_enabled": True, "hourly_game_override": None,
             "hourly_game_day_key": "", "hourly_game_today": None, "hourly_last_slot_key": "",
+            "hourly_4am_created_date": "", "auto_sync_4am_date": "",
             "auto_kick_last_week": "",
         })
         return
@@ -1573,20 +1596,6 @@ def get_pulse_series_5m() -> list[dict]:
     return out
 
 
-def should_trigger_daily_member_sync() -> bool:
-    global last_sync_request_ts
-    if config_col is None:
-        return False
-    now = datetime.now(IST)
-    if now.hour != 4 or (time.time() - last_sync_request_ts) < 300:
-        return False
-    cfg = config_col.find_one({"_id": "bot_config"}) or {}
-    if cfg.get("last_member_sync_date") == now.strftime("%Y-%m-%d"):
-        return False
-    last_sync_request_ts = time.time()
-    return True
-
-
 def get_config(force_refresh: bool = False) -> dict:
     global _config_cache
     fallback = {
@@ -1595,6 +1604,7 @@ def get_config(force_refresh: bool = False) -> dict:
         "quest_global_cooldown_sec": DEFAULT_QUEST_GLOBAL_COOLDOWN_SEC, "daily_report_user_limit": DEFAULT_DAILY_REPORT_USER_LIMIT,
         "maintenance_mode": False, "hourly_game_enabled": True, "hourly_game_override": None,
         "hourly_game_day_key": "", "hourly_game_today": None, "hourly_last_slot_key": "",
+        "hourly_4am_created_date": "", "auto_sync_4am_date": "",
         "auto_kick_last_week": "",
     }
     now = time.time()
@@ -2237,6 +2247,17 @@ def api_admin_verify(x_admin_secret: str = Header(default="")):
     return {"status": "ok", "is_admin": True}
 
 
+def _build_member_roster_summary(members: list[dict]) -> dict:
+    total_members = len(members)
+    in_gc_count = sum(1 for m in members if m.get("in_gc", True) is not False)
+    removed_members = total_members - in_gc_count
+    return {
+        "total_members": total_members,
+        "in_gc_count": in_gc_count,
+        "removed_members": removed_members,
+    }
+
+
 @app.get("/api/dashboard")
 def api_dashboard():
     cfg = get_config()
@@ -2246,17 +2267,19 @@ def api_dashboard():
             uname = m.get("username", "")
             members.append({
                 "username": uname,
-                "in_gc": m.get("in_gc", True) is not False,
+                "in_gc": bool(m.get("in_gc", True) is not False),
                 "weekly_msgs": m.get("weekly_msgs", 0),
                 "total_msgs": m.get("total_msgs", 0),
                 "last_seen": m.get("last_seen", 0),
             })
+    roster_stats = _build_member_roster_summary(members)
     return {
         "bot": BOT_NAME,
         "last_week_top10": cfg.get("last_week_top10"),
         "daily_7d": get_daily_series_7d(),
         "pulse_5m": get_pulse_series_5m(),
         "members": members,
+        **roster_stats,
     }
 
 
@@ -2276,13 +2299,14 @@ def api_admin_desk(x_admin_secret: str = Header(default="")):
             low = uname.lower()
             role = "ADMIN" if low in admins_set else "WHITELIST" if low in wl_set else "MEMBER"
             members.append({
-                "username": uname, "role": role, "in_gc": m.get("in_gc", True) is not False,
+                "username": uname, "role": role, "in_gc": bool(m.get("in_gc", True) is not False),
                 "weekly_msgs": m.get("weekly_msgs", 0), "total_msgs": m.get("total_msgs", 0), "last_seen": m.get("last_seen", 0),
                 "ai_used": int(m.get("ai_daily_used", 0)) if m.get("ai_day_key") == ai_day else 0,
                 "quest_used": int(m.get("quest_daily_used", 0)) if m.get("quest_day_key") == q_day else 0,
                 "spam_warnings": int(m.get("spam_warnings", 0)),
                 "link_warnings": int(m.get("link_warnings", 0)),
             })
+    roster_stats = _build_member_roster_summary(members)
     now = time.time()
     hourly_pool = []
     if presets_col is not None:
@@ -2308,6 +2332,7 @@ def api_admin_desk(x_admin_secret: str = Header(default="")):
         "pulse_5m": get_pulse_series_5m(),
         "members": members,
         "buffered_updates": len(pending_updates),
+        **roster_stats,
     }
 
 
@@ -2762,7 +2787,7 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
     ensure_db_initialized_and_check_reset(allow_announce=True)
     now_ts, scanned, ops = time.time(), set(), []
     existing_map = {
-        doc["_id"]: doc
+        str(doc["_id"]).lower(): doc
         for doc in members_col.find({}, {"in_gc": 1, "joined_at": 1})
     }
     for raw in payload.members:
@@ -2787,10 +2812,39 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
     if payload.is_complete and len(scanned) >= 200:
         cfg = get_config()
         excl = list(scanned | {u.lower() for u in cfg.get("admins", [])} | {u.lower() for u in cfg.get("whitelist", [])})
-        removed = members_col.update_many({"_id": {"$nin": excl}, "in_gc": {"$ne": False}}, {"$set": {"in_gc": False, "removed_at": now_ts}}).modified_count
-    config_col.update_one({"_id": "bot_config"}, {"$set": {"last_member_sync_date": datetime.now(IST).strftime("%Y-%m-%d"), "last_member_sync_ts": now_ts, "last_member_sync_stats": {"scanned": len(scanned), "added": inserted, "removed": removed}}}, upsert=True)
+        removed = members_col.update_many(
+            {"_id": {"$nin": excl}, "in_gc": {"$ne": False}},
+            {"$set": {"in_gc": False, "removed_at": now_ts}},
+        ).modified_count
+    total_members = members_col.count_documents({})
+    in_gc_members = members_col.count_documents({"in_gc": {"$ne": False}})
+    config_col.update_one(
+        {"_id": "bot_config"},
+        {
+            "$set": {
+                "last_member_sync_date": datetime.now(IST).strftime("%Y-%m-%d"),
+                "last_member_sync_ts": now_ts,
+                "last_member_sync_stats": {
+                    "scanned": len(scanned),
+                    "added": inserted,
+                    "removed": removed,
+                    "total_members": total_members,
+                    "in_gc": in_gc_members,
+                    "is_complete": bool(payload.is_complete),
+                },
+            }
+        },
+        upsert=True,
+    )
     invalidate_config_cache()
-    return {"status": "ok", "scanned": len(scanned), "added": inserted, "removed": removed}
+    return {
+        "status": "ok",
+        "scanned": len(scanned),
+        "added": inserted,
+        "removed": removed,
+        "total_members": total_members,
+        "in_gc": in_gc_members,
+    }
 
 
 @app.post("/event")
@@ -2808,7 +2862,7 @@ def handle_event(event: ChatEvent, x_bot_secret: str = Header(default="")):
     lang_warn, lang_action = handle_language_moderation(event.sender, event.text)
     spam_warn = track_and_warn_message_spam(event.sender, event.text)
     maybe_schedule_hourly_game()
-    sched = link_action or lang_action or ({"type": "sync_members"} if (not is_admin_command_paused() and should_trigger_daily_member_sync()) else pop_dashboard_action())
+    sched = link_action or lang_action or pop_dashboard_action()
     if not event.is_trigger:
         parts = [p for p in (link_warn, lang_warn, spam_warn) if p]
         paginated = paginate_reply("\n".join(parts), use_prefix=False) if parts else []
