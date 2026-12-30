@@ -138,6 +138,8 @@ MAX_PAGINATED_PARTS = 6
 
 IST = timezone(timedelta(hours=5, minutes=30))
 FLUSH_INTERVAL_SEC = 60.0
+PULSE_BUCKET_SEC = 300
+PULSE_WINDOW_BUCKETS = 288  # 24h at 5m resolution
 RATE_PROFILE_WINDOW_SEC = 6 * 3600
 RATE_PROFILE_MAX_SUCCESS_USES = 2
 
@@ -387,7 +389,7 @@ reports_col = db["reports"] if db is not None else None
 ai_reviews_col = db["ai_reviews"] if db is not None else None
 profiles_col = db["profiles"] if db is not None else None
 daily_stats_col = db["daily_stats"] if db is not None else None
-hourly_stats_col = db["hourly_stats"] if db is not None else None
+pulse_stats_5m_col = db["pulse_stats_5m"] if db is not None else None
 presets_col = db["game_presets"] if db is not None else None
 
 DEFAULT_ADMINS = ["Accelerate", "ATXBot", "Chama9", "Minioz", "Malloc"]
@@ -395,7 +397,7 @@ DEFAULT_ADMINS = ["Accelerate", "ATXBot", "Chama9", "Minioz", "Malloc"]
 buffer_lock = threading.Lock()
 pending_updates: dict[str, dict] = {}
 pending_day_counts: dict[str, int] = {}
-pending_hour_counts: dict[str, int] = {}
+pending_pulse_5m_counts: dict[int, int] = {}
 last_flush_ts = time.time()
 last_sync_request_ts = 0.0
 last_quest_run_ts = 0.0
@@ -489,12 +491,12 @@ def _ist_seconds_to_next_hour(now_ist: datetime | None = None) -> tuple[str, int
 
 def is_admin_command_paused(now_ist: datetime | None = None) -> bool:
     _, secs_left = _ist_seconds_to_next_hour(now_ist)
-    return secs_left <= 180  # 3m 00s before :00 IST
+    return secs_left <= 180
 
 
 def is_user_command_paused(now_ist: datetime | None = None) -> bool:
     _, secs_left = _ist_seconds_to_next_hour(now_ist)
-    return secs_left <= 30  # 30s before :00 IST
+    return secs_left <= 30
 
 
 def get_quest_day_key() -> str:
@@ -642,7 +644,7 @@ def select_inactive_kick_targets(cfg: dict | None = None, bypass_member_threshol
     if len(targets) < min(len(lowest_msg_pool), AUTO_KICK_MAX_BATCH):
         targets = _distribute_targets_by_initial(lowest_msg_pool, max_total=AUTO_KICK_MAX_BATCH)
 
-    return targets, f"Selected {len(targets)}/{total_in_gc} (pool={len(inactive_pool)}, 20%={msg_cut}, 25%={join_cut})"
+    return targets, f"Selected {len(targets)}/{total_in_gc} (Inactives={len(inactive_pool)}, with low msg count={msg_cut}, Old but less msgs={join_cut})"
 
 
 def queue_inactive_auto_kick(bypass_member_threshold: bool = False, reason: str = "auto_inactive") -> tuple[bool, str]:
@@ -706,7 +708,6 @@ def maybe_schedule_hourly_game():
                         with action_queue_lock:
                             dashboard_action_queue.appendleft(action)
 
-    # Every Tuesday at 4:15 PM IST (after 4:00 PM hourly game window)
     if (
         not in_hourly_slot
         and now_ist.weekday() == 1
@@ -1480,10 +1481,10 @@ def flush_activity_buffer(force: bool = False):
             return
         batch = dict(pending_updates)
         day_batch = dict(pending_day_counts)
-        hour_batch = dict(pending_hour_counts)
+        pulse_batch = dict(pending_pulse_5m_counts)
         pending_updates.clear()
         pending_day_counts.clear()
-        pending_hour_counts.clear()
+        pending_pulse_5m_counts.clear()
         last_flush_ts = time.time()
     try:
         ensure_db_initialized_and_check_reset(allow_announce=True)
@@ -1505,9 +1506,9 @@ def flush_activity_buffer(force: bool = False):
         if daily_stats_col is not None and day_batch:
             d_ops = [UpdateOne({"_id": day}, {"$inc": {"msgs": cnt}}, upsert=True) for day, cnt in day_batch.items()]
             daily_stats_col.bulk_write(d_ops, ordered=False)
-        if hourly_stats_col is not None and hour_batch:
-            h_ops = [UpdateOne({"_id": hk}, {"$inc": {"msgs": cnt}}, upsert=True) for hk, cnt in hour_batch.items()]
-            hourly_stats_col.bulk_write(h_ops, ordered=False)
+        if pulse_stats_5m_col is not None and pulse_batch:
+            p_ops = [UpdateOne({"_id": bucket}, {"$inc": {"msgs": cnt}}, upsert=True) for bucket, cnt in pulse_batch.items()]
+            pulse_stats_5m_col.bulk_write(p_ops, ordered=False)
     except Exception as e:
         print("MongoDB bulk flush error:", e)
 
@@ -1516,20 +1517,17 @@ def buffer_activity(sender: str):
     if not sender or sender == "Member" or members_col is None:
         return
     now_dt = datetime.now(IST)
-    now, key, day_key, hour_key = (
-        now_dt.timestamp(),
-        sender.lower(),
-        now_dt.strftime("%Y-%m-%d"),
-        now_dt.strftime("%Y-%m-%d_%H"),
-    )
+    now_ts = now_dt.timestamp()
+    bucket_ts = int(now_ts // PULSE_BUCKET_SEC) * PULSE_BUCKET_SEC
+    key, day_key = sender.lower(), now_dt.strftime("%Y-%m-%d")
     with buffer_lock:
         if key in pending_updates:
-            pending_updates[key].update({"username": sender, "last_seen": now})
+            pending_updates[key].update({"username": sender, "last_seen": now_ts})
             pending_updates[key]["count"] += 1
         else:
-            pending_updates[key] = {"username": sender, "last_seen": now, "count": 1}
+            pending_updates[key] = {"username": sender, "last_seen": now_ts, "count": 1}
         pending_day_counts[day_key] = pending_day_counts.get(day_key, 0) + 1
-        pending_hour_counts[hour_key] = pending_hour_counts.get(hour_key, 0) + 1
+        pending_pulse_5m_counts[bucket_ts] = pending_pulse_5m_counts.get(bucket_ts, 0) + 1
     flush_activity_buffer(force=False)
 
 
@@ -1553,21 +1551,25 @@ def get_daily_series_7d() -> list[dict]:
     ]
 
 
-def get_hourly_series_25h() -> list[dict]:
-    now_ist = datetime.now(IST).replace(minute=0, second=0, microsecond=0)
-    counts = {}
-    if hourly_stats_col is not None:
-        start_key = (now_ist - timedelta(hours=24)).strftime("%Y-%m-%d_%H")
-        for doc in hourly_stats_col.find({"_id": {"$gte": start_key}}):
-            counts[doc["_id"]] = int(doc.get("msgs", 0))
+def get_pulse_series_5m() -> list[dict]:
+    now_ts = time.time()
+    latest_bucket = int(now_ts // PULSE_BUCKET_SEC) * PULSE_BUCKET_SEC
+    start_bucket = latest_bucket - ((PULSE_WINDOW_BUCKETS - 1) * PULSE_BUCKET_SEC)
+    counts: dict[int, int] = {}
+    if pulse_stats_5m_col is not None:
+        for doc in pulse_stats_5m_col.find({"_id": {"$gte": start_bucket, "$lte": latest_bucket}}):
+            try:
+                counts[int(doc["_id"])] = int(doc.get("msgs", 0))
+            except Exception:
+                pass
     with buffer_lock:
-        for hk, cnt in pending_hour_counts.items():
-            counts[hk] = counts.get(hk, 0) + int(cnt)
+        for b_ts, cnt in pending_pulse_5m_counts.items():
+            if start_bucket <= b_ts <= latest_bucket:
+                counts[b_ts] = counts.get(b_ts, 0) + int(cnt)
     out = []
-    for i in range(24, -1, -1):
-        dt = now_ist - timedelta(hours=i)
-        hk = dt.strftime("%Y-%m-%d_%H")
-        out.append({"hour": hk, "label": dt.strftime("%H:%M"), "msgs": counts.get(hk, 0)})
+    for b_ts in range(start_bucket, latest_bucket + PULSE_BUCKET_SEC, PULSE_BUCKET_SEC):
+        dt = datetime.fromtimestamp(b_ts, tz=IST)
+        out.append({"ts": b_ts, "label": dt.strftime("%H:%M"), "msgs": counts.get(b_ts, 0)})
     return out
 
 
@@ -2253,7 +2255,7 @@ def api_dashboard():
         "bot": BOT_NAME,
         "last_week_top10": cfg.get("last_week_top10"),
         "daily_7d": get_daily_series_7d(),
-        "hourly_25h": get_hourly_series_25h(),
+        "pulse_5m": get_pulse_series_5m(),
         "members": members,
     }
 
@@ -2303,7 +2305,7 @@ def api_admin_desk(x_admin_secret: str = Header(default="")):
         "last_member_sync_stats": cfg.get("last_member_sync_stats", {}),
         "pending_actions": get_pending_actions_summary(),
         "daily_7d": get_daily_series_7d(),
-        "hourly_25h": get_hourly_series_25h(),
+        "pulse_5m": get_pulse_series_5m(),
         "members": members,
         "buffered_updates": len(pending_updates),
     }
