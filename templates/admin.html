@@ -75,7 +75,7 @@
                         <div class="card-h">
                             <div>
                                 <h2>GC Activity Pulse</h2>
-                                <p>Continuous 24h GC momentum</p>
+                                <p>Continuous 24h GC pulse chart</p>
                             </div>
                             <span class="tag v" id="pulse25hTag">0 msgs</span>
                         </div>
@@ -294,7 +294,7 @@
                         <div class="card-h">
                             <div>
                                 <h2>Members List</h2>
-                                <p>Moderation &amp; kick controls</p>
+                                <p id="rosterMeta">Moderation &amp; kick controls</p>
                             </div>
                         </div>
                         <div class="lb-tools">
@@ -500,7 +500,7 @@
                 const data = Array.isArray(series) && series.length ? series : [];
                 if (!data.length) {
                     tag.textContent = '0 msgs';
-                    svg.innerHTML = '<text x="420" y="108" fill="#decab8" font-size="13" text-anchor="middle">Awaiting 5m pulse telemetry...</text>';
+                    svg.innerHTML = '<text x="420" y="108" fill="#decab8" font-size="13" text-anchor="middle">Awaiting GC pulse connection...</text>';
                     return;
                 }
                 const vals = data.map(x => Number(x.msgs || 0));
@@ -588,16 +588,19 @@
                     document.getElementById('led').classList.toggle('live', Boolean(d.host_online));
                     document.getElementById('hostTag').textContent = d.host_online ? 'Live: ' + d.active_host : 'Standby';
                     document.getElementById('hostTag').className = 'tag ' + (d.host_online ? 'e' : 'd');
-                    document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0);
+                    const st = d.last_member_sync_stats || {};
+                    const syncTxt = st.scanned ? (' • Sync: ' + st.scanned + ' ( +' + (st.added || 0) + ' / -' + (st.removed || 0) + ' )') : '';
+                    document.getElementById('bridgeMeta').textContent = 'Buffer: ' + (d.buffered_updates || 0) + syncTxt;
                     const qb = document.getElementById('qBar');
                     if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden');
-                    const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), cutoff = Date.now() / 1000 - 86400;
+                    const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), outCnt = mems.length - inGc.length;
                     const totalMsgsAll = mems.reduce((sum, m) => sum + Number(m.total_msgs || 0), 0);
-                    const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
+                    const cutoff = Date.now() / 1000 - 86400, act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
                     document.getElementById('kGc').textContent = inGc.length;
                     document.getElementById('kAct24').textContent = act24;
                     document.getElementById('kDead24').textContent = inGc.length - act24;
                     document.getElementById('kTotalMsgs').textContent = totalMsgsAll.toLocaleString();
+                    document.getElementById('rosterMeta').textContent = 'In GC: ' + inGc.length + ' • Removed/Left: ' + outCnt + ' • Total: ' + mems.length;
                     drawMarketChart(d.pulse_5m || []);
                     const qd = d.daily_quest;
                     if (qd && Array.isArray(qd.games) && qd.games.length) {
