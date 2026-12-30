@@ -711,7 +711,6 @@ def maybe_schedule_hourly_game():
                         with action_queue_lock:
                             dashboard_action_queue.appendleft(action)
 
-    # Single auto-sync once after the 4:00 AM IST hourly game has been created
     if (
         not in_hourly_slot
         and now_ist.hour == 4
@@ -2784,6 +2783,7 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
         raise HTTPException(status_code=401, detail="Invalid secret")
     if members_col is None or config_col is None:
         return {"status": "no_db"}
+    flush_activity_buffer(force=True)
     ensure_db_initialized_and_check_reset(allow_announce=True)
     now_ts, scanned, ops = time.time(), set(), []
     existing_map = {
