@@ -63,14 +63,26 @@
                         <div class="v" id="kDead24" style="color:var(--hud-gold)">0</div>
                     </div>
                     <div class="kpi">
-                        <div class="k">Removed/Left</div>
-                        <div class="v" id="kOut" style="color:var(--hud-red)">0</div>
+                        <div class="k">Total Msgs</div>
+                        <div class="v" id="kTotalMsgs" style="color:var(--hud-soil)">0</div>
                     </div>
                 </div>
 
                 <div class="busy-bar hidden" id="busyBar"></div>
 
                 <section id="view-ops" class="view-anim">
+                    <div class="card">
+                        <div class="card-h">
+                            <div>
+                                <h2>Activity Pulse (Last 25h)</h2>
+                                <p>Continuous hourly GC momentum</p>
+                            </div>
+                            <span class="tag v" id="pulse25hTag">0 msgs • 0</span>
+                        </div>
+                        <svg id="marketChart" viewBox="0 0 800 185" preserveAspectRatio="xMidYMid meet"
+                            style="width:100%;height:auto;display:block"></svg>
+                    </div>
+
                     <div class="card">
                         <div class="card-h">
                             <div>
@@ -131,8 +143,8 @@
                                     </select></div>
                                 <div><label class="field-lbl" for="qCnt2">No. of Games (2)</label><input id="qCnt2"
                                         type="number" value="1" min="1" max="5"></div>
-                                <div><label class="field-lbl" for="qMin2">Min P (2)</label><input id="qMin2" type="number"
-                                        placeholder="Min Players"></div>
+                                <div><label class="field-lbl" for="qMin2">Min P (2)</label><input id="qMin2"
+                                        type="number" placeholder="Min Players"></div>
                             </div>
                             <div class="row"><button class="btn" type="button" id="btnSaveQ">Save Quest</button><button
                                     class="btn btn-r" type="button" id="btnClearQ">Clear</button></div>
@@ -143,7 +155,7 @@
                         <div class="card-h">
                             <div>
                                 <h2>Hourly Game (:00 IST)</h2>
-                                <p id="hrStat">Today's game: auto (rotates 5:30 AM IST)</p>
+                                <p id="hrStat">Today's game: auto (rotates 5:30AM IST)</p>
                             </div>
                         </div>
                         <div class="row">
@@ -415,7 +427,7 @@
     <div class="toast hidden" id="toast"></div>
     <script>
         (function () {
-            const BOOT_MIN_MS = 1300;
+            const BOOT_MIN_MS = 3000;
             const bootStart = Date.now();
             function hideBootLoader() {
                 const el = document.getElementById('bootLoader');
@@ -457,7 +469,7 @@
                 return { glitchClick };
             })();
 
-            const S = { data: { members: [], admins: [], whitelist: [] }, rpts: [], activeRpt: null };
+            const S = { data: { members: [], admins: [], whitelist: [], hourly_25h: [] }, rpts: [], activeRpt: null };
             const getKey = () => localStorage.getItem('xai_root_key') || '';
             const hdrs = () => ({ 'Content-Type': 'application/json', 'X-Admin-Secret': getKey() });
             const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -480,6 +492,62 @@
                     if (active) void sec.offsetWidth, sec.classList.add('view-anim');
                 });
             }
+
+            function drawMarketChart(series) {
+                const svg = document.getElementById('marketChart');
+                const tag = document.getElementById('pulse25hTag');
+                if (!svg) return;
+                const data = Array.isArray(series) && series.length ? series : [];
+                if (!data.length) {
+                    tag.textContent = 'Waiting for hourly data';
+                    tag.className = 'tag d';
+                    svg.innerHTML = '<text x="400" y="96" fill="#d8c3b0" font-size="13" text-anchor="middle">No hourly_25h buckets yet — update server.py to populate live pulse.</text>';
+                    return;
+                }
+                const vals = data.map(x => Number(x.msgs || 0));
+                const labels = data.map(x => x.label || '');
+                const total = vals.reduce((a, b) => a + b, 0);
+                const last = vals[vals.length - 1];
+                const prev = vals.length > 1 ? vals[vals.length - 2] : last;
+                const delta = last - prev;
+                tag.textContent = total.toLocaleString() + ' msgs • ' + (delta >= 0 ? '▲ +' : '▼ ') + delta;
+                tag.className = 'tag ' + (delta >= 0 ? 'e' : 'r');
+
+                const W = 800, H = 185, padL = 34, padR = 26, padT = 26, padB = 30;
+                const maxV = Math.max(1, ...vals);
+                const pts = vals.map((v, i) => [
+                    padL + (vals.length === 1 ? 0 : (i / (vals.length - 1)) * (W - padL - padR)),
+                    H - padB - (v / maxV) * (H - padT - padB),
+                    v,
+                    labels[i]
+                ]);
+
+                let out = '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(212,136,84,0.35)" stroke-dasharray="3 3"/>';
+                out += '<line x1="' + padL + '" y1="' + padT + '" x2="' + (W - padR) + '" y2="' + padT + '" stroke="rgba(212,136,84,0.16)" stroke-dasharray="2 4"/>';
+
+                for (let i = 1; i < pts.length; i++) {
+                    const p1 = pts[i - 1], p2 = pts[i];
+                    const up = p2[2] >= p1[2];
+                    const col = up ? '#4dff96' : '#ff445c';
+                    const fill = up ? 'rgba(77,255,150,0.16)' : 'rgba(255,68,92,0.16)';
+                    out += '<polygon points="' + p1[0].toFixed(1) + ',' + p1[1].toFixed(1) + ' ' + p2[0].toFixed(1) + ',' + p2[1].toFixed(1) + ' ' + p2[0].toFixed(1) + ',' + (H - padB) + ' ' + p1[0].toFixed(1) + ',' + (H - padB) + '" fill="' + fill + '"/>';
+                    out += '<line x1="' + p1[0].toFixed(1) + '" y1="' + p1[1].toFixed(1) + '" x2="' + p2[0].toFixed(1) + '" y2="' + p2[1].toFixed(1) + '" stroke="' + col + '" stroke-width="2.6" stroke-linecap="round"/>';
+                }
+
+                for (let i = 0; i < pts.length; i++) {
+                    const p = pts[i];
+                    const up = i === 0 ? true : p[2] >= pts[i - 1][2];
+                    const col = up ? '#4dff96' : '#ff445c';
+                    out += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.2" fill="' + col + '"/>';
+                    if (i % 4 === 0 || i === pts.length - 1) {
+                        const anchor = i === 0 ? 'start' : (i === pts.length - 1 ? 'end' : 'middle');
+                        out += '<text x="' + p[0].toFixed(1) + '" y="' + (H - 10) + '" fill="#d8c3b0" font-size="10.5" text-anchor="' + anchor + '">' + esc(p[3]) + '</text>';
+                        out += '<text x="' + p[0].toFixed(1) + '" y="' + (p[1] - 9).toFixed(1) + '" fill="' + col + '" font-size="10" font-weight="700" text-anchor="' + anchor + '">' + p[2] + '</text>';
+                    }
+                }
+                svg.innerHTML = out;
+            }
+
             async function unlock() {
                 RoboClick.glitchClick('green');
                 const v = document.getElementById('passIn').value.trim(); if (!v) return toast('Enter passcode');
@@ -504,9 +572,13 @@
                     const qb = document.getElementById('qBar');
                     if (d.pending_actions && d.pending_actions.length) { qb.textContent = 'Queue: ' + d.pending_actions.join(' -> '); qb.classList.remove('hidden'); } else qb.classList.add('hidden');
                     const mems = d.members || [], inGc = mems.filter(m => m.in_gc !== false), cutoff = Date.now() / 1000 - 86400;
+                    const totalMsgsAll = mems.reduce((sum, m) => sum + Number(m.total_msgs || 0), 0);
                     const act24 = inGc.filter(m => Number(m.last_seen || 0) >= cutoff).length;
-                    document.getElementById('kGc').textContent = inGc.length; document.getElementById('kAct24').textContent = act24;
-                    document.getElementById('kDead24').textContent = inGc.length - act24; document.getElementById('kOut').textContent = mems.length - inGc.length;
+                    document.getElementById('kGc').textContent = inGc.length;
+                    document.getElementById('kAct24').textContent = act24;
+                    document.getElementById('kDead24').textContent = inGc.length - act24;
+                    document.getElementById('kTotalMsgs').textContent = totalMsgsAll.toLocaleString();
+                    drawMarketChart(d.hourly_25h || []);
                     const qd = d.daily_quest;
                     if (qd && Array.isArray(qd.games) && qd.games.length) {
                         document.getElementById('qStat').textContent = qd.games.map(l => l.game + ' x' + l.num_games + (l.in_gc === false ? ' [NoGC]' : '')).join(' + ');
