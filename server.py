@@ -2013,7 +2013,7 @@ def process_command(sender: str, text: str) -> tuple[str | None, dict | None]:
         if not doc:
             return random.choice(MISSING_USER_REPLIES), None
         exited = " [exited]" if doc.get("in_gc") is False else ""
-        return f"{doc['username']}{exited}'s 𝘄𝗲𝗲𝗸𝗹𝘆 + 𝗹𝗶𝗳𝗲𝘁𝗶𝗺𝗲 𝘀𝘁𝗮𝘁𝘀 💎🏆\n⌯⌲ 𝗧𝗵𝗶𝘀 𝘄𝗲𝗲𝗸: {doc.get('weekly_msgs', 0)} msgs\n⌯⌲ 𝗢𝘃𝗲𝗿𝗮𝗹𝗹 msgs: {doc.get('total_msgs', 0)}", None
+        return f"{doc['username']}{exited}'s 𝘄𝗲𝗲𝗸𝗹𝘆 + 𝗹𝗶𝗳𝗲𝘁𝗶𝗺𝗲 𝘀𝘁𝗮𝘁𝘀 💎🏆\n⌯⌲ 𝗧𝗵𝗶𝘀 𝘄𝗲𝗲𝗸: {doc.get('weekly_msgs', 0)} msgs ✨\n⌯⌲ 𝗢𝘃𝗲𝗿𝗮𝗹𝗹: {doc.get('total_msgs', 0)} msgs 🏅", None
     if cmd == "sync":
         return ("This command is Staff only 🛡️\n⌯⌲ Go fill out the adminship form first", None) if not is_admin(sender) else ("Updating members list 🔁\n⌯⌲ This may take few mins (appr. 4), wait for me 🐢", {"type": "sync_members"})
     if cmd == "kick":
