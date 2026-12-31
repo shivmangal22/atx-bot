@@ -2776,7 +2776,6 @@ def event_status():
     tracked = members_col.count_documents({"in_gc": {"$ne": False}}) if members_col is not None else 0
     return {"endpoint": "/event", "method_for_bot": "POST", "status": "ready", "bot": BOT_NAME, "active_host": active_host["device_id"], "mongo_connected": members_col is not None, "tracked_members_in_gc": tracked, "buffered_users": len(pending_updates)}
 
-
 @app.post("/sync_members")
 def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default="")):
     if BOT_SECRET and x_bot_secret != BOT_SECRET:
@@ -2799,21 +2798,20 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
             scanned.add(k)
             ex = existing_map.get(k) or {}
             set_fields = {"username": name, "in_gc": True}
+            set_on_insert = {
+                "weekly_msgs": 0,
+                "total_msgs": 0,
+                "last_seen": 0.0,
+                "link_warnings": 0,
+            }
             if ex.get("in_gc") is False or not ex.get("joined_at"):
                 set_fields["joined_at"] = now_ts
+            else:
+                set_on_insert["joined_at"] = now_ts
             ops.append(
                 UpdateOne(
                     {"_id": k},
-                    {
-                        "$set": set_fields,
-                        "$setOnInsert": {
-                            "weekly_msgs": 0,
-                            "total_msgs": 0,
-                            "last_seen": 0.0,
-                            "link_warnings": 0,
-                            "joined_at": now_ts,
-                        },
-                    },
+                    {"$set": set_fields, "$setOnInsert": set_on_insert},
                     upsert=True,
                 )
             )
