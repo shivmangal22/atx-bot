@@ -2783,75 +2783,88 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
         raise HTTPException(status_code=401, detail="Invalid secret")
     if members_col is None or config_col is None:
         return {"status": "no_db"}
-    flush_activity_buffer(force=True)
-    ensure_db_initialized_and_check_reset(allow_announce=True)
-    now_ts, scanned, ops = time.time(), set(), []
-    existing_map = {
-        str(doc["_id"]).lower(): doc
-        for doc in members_col.find({}, {"in_gc": 1, "joined_at": 1})
-    }
-    for raw in payload.members:
-        name = raw.strip()
-        if not name or name == "Member":
-            continue
-        k = name.lower()
-        scanned.add(k)
-        ex = existing_map.get(k) or {}
-        set_fields = {"username": name, "in_gc": True}
-        if ex.get("in_gc") is False or not ex.get("joined_at"):
-            set_fields["joined_at"] = now_ts
-        ops.append(
-            UpdateOne(
-                {"_id": k},
-                {"$set": set_fields, "$setOnInsert": {"weekly_msgs": 0, "total_msgs": 0, "last_seen": 0.0, "link_warnings": 0, "joined_at": now_ts}},
-                upsert=True,
+    try:
+        flush_activity_buffer(force=True)
+        ensure_db_initialized_and_check_reset(allow_announce=True)
+        now_ts, scanned, ops = time.time(), set(), []
+        existing_map = {
+            str(doc["_id"]).lower(): doc
+            for doc in members_col.find({}, {"in_gc": 1, "joined_at": 1})
+        }
+        for raw in payload.members:
+            name = (raw or "").strip()
+            if not name or name == "Member":
+                continue
+            k = name.lower()
+            scanned.add(k)
+            ex = existing_map.get(k) or {}
+            set_fields = {"username": name, "in_gc": True}
+            if ex.get("in_gc") is False or not ex.get("joined_at"):
+                set_fields["joined_at"] = now_ts
+            ops.append(
+                UpdateOne(
+                    {"_id": k},
+                    {
+                        "$set": set_fields,
+                        "$setOnInsert": {
+                            "weekly_msgs": 0,
+                            "total_msgs": 0,
+                            "last_seen": 0.0,
+                            "link_warnings": 0,
+                            "joined_at": now_ts,
+                        },
+                    },
+                    upsert=True,
+                )
             )
-        )
-    inserted = members_col.bulk_write(ops, ordered=False).upserted_count if ops else 0
-    removed = 0
-    if payload.is_complete and len(scanned) >= 200:
-        cfg = get_config()
-        excl = list(scanned | {u.lower() for u in cfg.get("admins", [])} | {u.lower() for u in cfg.get("whitelist", [])})
-        removed = members_col.update_many(
-            {"_id": {"$nin": excl}, "in_gc": {"$ne": False}},
-            {"$set": {"in_gc": False, "removed_at": now_ts}},
-        ).modified_count
-    total_members = members_col.count_documents({})
-    in_gc_members = members_col.count_documents({"in_gc": {"$ne": False}})
-    print(
-        f"[SYNC_SRV] device={payload.device_id} complete={payload.is_complete} "
-        f"scanned={len(scanned)} added={inserted} removed={removed} "
-        f"total={total_members} in_gc={in_gc_members}",
-        flush=True,
-    )
-    config_col.update_one(
-        {"_id": "bot_config"},
-        {
-            "$set": {
-                "last_member_sync_date": datetime.now(IST).strftime("%Y-%m-%d"),
-                "last_member_sync_ts": now_ts,
-                "last_member_sync_stats": {
-                    "scanned": len(scanned),
-                    "added": inserted,
-                    "removed": removed,
-                    "total_members": total_members,
-                    "in_gc": in_gc_members,
-                    "is_complete": bool(payload.is_complete),
-                },
-            }
-        },
-        upsert=True,
-    )
-    invalidate_config_cache()
-    return {
-        "status": "ok",
-        "scanned": len(scanned),
-        "added": inserted,
-        "removed": removed,
-        "total_members": total_members,
-        "in_gc": in_gc_members,
-    }
 
+        inserted = 0
+        chunk_size = 200
+        for i in range(0, len(ops), chunk_size):
+            res = members_col.bulk_write(ops[i : i + chunk_size], ordered=False)
+            inserted += int(res.upserted_count or 0)
+
+        removed = 0
+        if payload.is_complete and len(scanned) >= 200:
+            cfg = get_config()
+            excl = list(
+                scanned
+                | {str(u).lower() for u in (cfg.get("admins") or [])}
+                | {str(u).lower() for u in (cfg.get("whitelist") or [])}
+            )
+            rem_res = members_col.update_many(
+                {"_id": {"$nin": excl}, "in_gc": {"$ne": False}},
+                {"$set": {"in_gc": False, "removed_at": now_ts}},
+            )
+            removed = int(rem_res.modified_count or 0)
+
+        total_members = members_col.count_documents({})
+        in_gc_members = members_col.count_documents({"in_gc": {"$ne": False}})
+        stats = {
+            "scanned": len(scanned),
+            "added": inserted,
+            "removed": removed,
+            "total_members": total_members,
+            "in_gc": in_gc_members,
+            "is_complete": bool(payload.is_complete),
+        }
+        print(f"[SYNC_SRV] device={payload.device_id} {stats}", flush=True)
+        config_col.update_one(
+            {"_id": "bot_config"},
+            {
+                "$set": {
+                    "last_member_sync_date": datetime.now(IST).strftime("%Y-%m-%d"),
+                    "last_member_sync_ts": now_ts,
+                    "last_member_sync_stats": stats,
+                }
+            },
+            upsert=True,
+        )
+        invalidate_config_cache()
+        return {"status": "ok", **stats}
+    except Exception as e:
+        print(f"[SYNC_SRV] ERR device={payload.device_id} err={type(e).__name__}: {e}", flush=True)
+        raise HTTPException(status_code=500, detail=f"SYNC_FAILED: {type(e).__name__}")
 
 @app.post("/event")
 def handle_event(event: ChatEvent, x_bot_secret: str = Header(default="")):
