@@ -2818,6 +2818,12 @@ def sync_members(payload: MemberSyncPayload, x_bot_secret: str = Header(default=
         ).modified_count
     total_members = members_col.count_documents({})
     in_gc_members = members_col.count_documents({"in_gc": {"$ne": False}})
+    print(
+        f"[SYNC_SRV] device={payload.device_id} complete={payload.is_complete} "
+        f"scanned={len(scanned)} added={inserted} removed={removed} "
+        f"total={total_members} in_gc={in_gc_members}",
+        flush=True,
+    )
     config_col.update_one(
         {"_id": "bot_config"},
         {
